@@ -2,10 +2,50 @@ package io.github.alexeikramm.sovereign.ui.cleanuplab
 
 import android.content.Context
 import android.util.Log
+import io.github.alexeikramm.sovereign.cleanup.SeamSource
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Parsed row from `cleanup_lab_runs.csv`, backward-compatible with pre-raw-seam CSVs. */
+data class ParsedLabRunRow(
+    val timestamp: String,
+    val fixtureId: String,
+    val asrModel: String,
+    val pauseSeconds: Double,
+    val llmModel: String,
+    val maxTurns: Int,
+    val healing: Int,
+    val rawSeam: Boolean,
+    val profile: String,
+    val units: Int,
+    val failedUnits: Int,
+    val rawText: String,
+    val cleanedText: String,
+)
+
+/** Parsed row from `cleanup_lab_units.csv`, backward-compatible with pre-raw-seam CSVs. */
+data class ParsedLabUnitRow(
+    val timestamp: String,
+    val fixtureId: String,
+    val asrModel: String,
+    val pauseSeconds: Double,
+    val llmModel: String,
+    val maxTurns: Int,
+    val healing: Int,
+    val rawSeam: Boolean,
+    val profile: String,
+    val unitIndex: Int,
+    val cleanedOk: Boolean,
+    val note: String,
+    val seamSource: String,
+    val seamFallbackReason: String?,
+    val overlapRevised: Boolean,
+    val rawUnit: String,
+    val modelInput: String,
+    val cleanedUnit: String,
+)
 
 /**
  * The lab's durable record: one row per **run** (aggregate metrics) and one per **unit** (raw, cleaned,
@@ -22,17 +62,17 @@ object CleanupLabCsv {
 
     private val RUN_COLUMNS = listOf(
         "timestamp", "fixture_id", "asr_model", "pause_s", "llm_model", "max_turns", "healing",
-        "profile", "units", "failed_units", "raw_words", "cleaned_words", "removed", "changed",
-        "added", "raw_fillers", "leftover_fillers", "filler_removal", "raw_stutters",
+        "raw_seam", "profile", "units", "failed_units", "raw_words", "cleaned_words", "removed",
+        "changed", "added", "raw_fillers", "leftover_fillers", "filler_removal", "raw_stutters",
         "leftover_stutters", "content_removed", "digits_cleaned", "wall_ms", "asr_active_ms",
         "llm_active_ms", "raw_text", "cleaned_text",
     )
     private val UNIT_COLUMNS = listOf(
         "timestamp", "fixture_id", "asr_model", "pause_s", "llm_model", "max_turns", "healing",
-        "profile", "unit_index", "audio_start_s", "audio_end_s", "tokens_before", "tokens_after",
-        "turns_in_context", "rebuilt_after", "rebuild_reason", "cleaned_ok", "note", "active_ms",
-        "ttft_ms", "decode_ms", "prompt_tokens", "generated_tokens", "raw_unit", "model_input",
-        "cleaned_unit",
+        "raw_seam", "profile", "unit_index", "audio_start_s", "audio_end_s", "tokens_before",
+        "tokens_after", "turns_in_context", "rebuilt_after", "rebuild_reason", "cleaned_ok", "note",
+        "seam_source", "seam_fallback_reason", "overlap_revised", "active_ms", "ttft_ms",
+        "decode_ms", "prompt_tokens", "generated_tokens", "raw_unit", "model_input", "cleaned_unit",
     )
 
     val RUN_HEADER: String = RUN_COLUMNS.joinToString(",")
@@ -63,6 +103,7 @@ object CleanupLabCsv {
             escape(result.config.llmModelId),
             result.config.maxTurns.toString(),
             result.config.healingSentences.toString(),
+            result.config.rawSeam.toString(),
             escape(result.config.profileName),
             m.totalUnits.toString(),
             m.failedUnits.toString(),
@@ -94,6 +135,7 @@ object CleanupLabCsv {
         escape(result.config.llmModelId),
         result.config.maxTurns.toString(),
         result.config.healingSentences.toString(),
+        result.config.rawSeam.toString(),
         escape(result.config.profileName),
         unit.index.toString(),
         fmt(unit.audioStartSeconds.toDouble()),
@@ -105,6 +147,9 @@ object CleanupLabCsv {
         escape(unit.rebuildReason.orEmpty()),
         unit.cleanedOk.toString(),
         escape(unit.note),
+        escape(unit.seamSource),
+        escape(unit.seamFallbackReason.orEmpty()),
+        unit.overlapRevised.toString(),
         unit.activeMs.toString(),
         fmt(unit.ttftMs),
         fmt(unit.decodeTimeMs),
@@ -114,6 +159,116 @@ object CleanupLabCsv {
         escape(unit.modelInput),
         escape(unit.cleanedUnit),
     ).joinToString(",")
+
+    /** Parses a runs CSV (current or legacy header without `raw_seam`). */
+    fun parseRuns(csvText: String): List<ParsedLabRunRow> {
+        val records = parseRecords(csvText)
+        if (records.size < 2) return emptyList()
+        val index = records.first().withIndex().associate { (i, col) -> col to i }
+        fun List<String>.col(name: String): String = index[name]?.let { getOrNull(it) }.orEmpty()
+        return records.drop(1).map { row ->
+            ParsedLabRunRow(
+                timestamp = row.col("timestamp"),
+                fixtureId = row.col("fixture_id"),
+                asrModel = row.col("asr_model"),
+                pauseSeconds = row.col("pause_s").toDoubleOrNull() ?: 0.0,
+                llmModel = row.col("llm_model"),
+                maxTurns = row.col("max_turns").toIntOrNull() ?: 0,
+                healing = row.col("healing").toIntOrNull() ?: 0,
+                rawSeam = row.col("raw_seam").equals("true", ignoreCase = true),
+                profile = row.col("profile"),
+                units = row.col("units").toIntOrNull() ?: 0,
+                failedUnits = row.col("failed_units").toIntOrNull() ?: 0,
+                rawText = row.col("raw_text"),
+                cleanedText = row.col("cleaned_text"),
+            )
+        }
+    }
+
+    /** Parses a units CSV (current or legacy header without raw-seam columns). */
+    fun parseUnits(csvText: String): List<ParsedLabUnitRow> {
+        val records = parseRecords(csvText)
+        if (records.size < 2) return emptyList()
+        val index = records.first().withIndex().associate { (i, col) -> col to i }
+        fun List<String>.col(name: String): String = index[name]?.let { getOrNull(it) }.orEmpty()
+        return records.drop(1).map { row ->
+            ParsedLabUnitRow(
+                timestamp = row.col("timestamp"),
+                fixtureId = row.col("fixture_id"),
+                asrModel = row.col("asr_model"),
+                pauseSeconds = row.col("pause_s").toDoubleOrNull() ?: 0.0,
+                llmModel = row.col("llm_model"),
+                maxTurns = row.col("max_turns").toIntOrNull() ?: 0,
+                healing = row.col("healing").toIntOrNull() ?: 0,
+                rawSeam = row.col("raw_seam").equals("true", ignoreCase = true),
+                profile = row.col("profile"),
+                unitIndex = row.col("unit_index").toIntOrNull() ?: 0,
+                cleanedOk = row.col("cleaned_ok").equals("true", ignoreCase = true),
+                note = row.col("note"),
+                seamSource = row.col("seam_source").ifEmpty { SeamSource.NONE.name },
+                seamFallbackReason = row.col("seam_fallback_reason").ifEmpty { null },
+                overlapRevised = row.col("overlap_revised").equals("true", ignoreCase = true),
+                rawUnit = row.col("raw_unit"),
+                modelInput = row.col("model_input"),
+                cleanedUnit = row.col("cleaned_unit"),
+            )
+        }
+    }
+
+    /** Minimal RFC-4180 CSV parser supporting quoted fields, escaped quotes, and embedded newlines. */
+    internal fun parseRecords(csvText: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        val currentRow = mutableListOf<String>()
+        val field = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        val n = csvText.length
+        while (i < n) {
+            val ch = csvText[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < n && csvText[i + 1] == '"') {
+                        field.append('"')
+                        i += 2
+                        continue
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    field.append(ch)
+                }
+            } else {
+                when (ch) {
+                    '"' -> inQuotes = true
+                    ',' -> {
+                        currentRow.add(field.toString())
+                        field.clear()
+                    }
+                    '\r' -> {
+                        // handle \r\n or lone \r
+                        if (i + 1 < n && csvText[i + 1] == '\n') i++
+                        currentRow.add(field.toString())
+                        field.clear()
+                        if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow.toList())
+                        currentRow.clear()
+                    }
+                    '\n' -> {
+                        currentRow.add(field.toString())
+                        field.clear()
+                        if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow.toList())
+                        currentRow.clear()
+                    }
+                    else -> field.append(ch)
+                }
+            }
+            i++
+        }
+        if (field.isNotEmpty() || currentRow.isNotEmpty()) {
+            currentRow.add(field.toString())
+            if (currentRow.any { it.isNotEmpty() }) rows.add(currentRow.toList())
+        }
+        return rows
+    }
 
     private fun appendRow(context: Context, name: String, header: String, line: String) {
         val file = File(context.filesDir, name)

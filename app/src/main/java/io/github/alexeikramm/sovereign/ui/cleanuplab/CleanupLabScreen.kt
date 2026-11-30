@@ -65,6 +65,12 @@ import java.io.File
  * Three actions, matching the engine: **Build units** (Phase A), **Run cleanup** (Phase B, cached
  * units — the fast apples-to-apples sweep), and **Full replay** (audio → cleaned, latency included).
  */
+private enum class LabSeamSelection(val label: String, val rawSeamModes: List<Boolean>) {
+    CLEANED("Cleaned", listOf(false)),
+    RAW("Raw", listOf(true)),
+    BOTH("Both", listOf(false, true)),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CleanupLabScreen(
@@ -90,6 +96,7 @@ fun CleanupLabScreen(
     var profileId by remember { mutableStateOf(profiles.first().id) }
     var maxTurns by remember { mutableIntStateOf(0) }
     var healing by remember { mutableIntStateOf(3) }
+    var seamSelection by remember { mutableStateOf(LabSeamSelection.CLEANED) }
 
     var unitSet by remember { mutableStateOf<LabUnitSet?>(null) }
     var runs by remember { mutableStateOf<List<LabRunResult>>(emptyList()) }
@@ -121,7 +128,7 @@ fun CleanupLabScreen(
     fun fixture(): LabFixture = fixtures.first { it.id == fixtureId }
     fun asr(): AsrModelSpec = asrModels.first { it.id == asrModelId }
 
-    fun config(pauseSeconds: Float): LabConfig {
+    fun config(pauseSeconds: Float, rawSeam: Boolean): LabConfig {
         val spec = llmModels.firstOrNull { it.id == llmModelId } ?: llmModels.first()
         val profile: CleaningProfile = profiles.firstOrNull { it.id == profileId } ?: profiles.first()
         return LabConfig(
@@ -136,6 +143,7 @@ fun CleanupLabScreen(
             profileId = profile.id,
             profileName = profile.name,
             rules = profile.rules,
+            rawSeam = rawSeam,
         )
     }
 
@@ -147,18 +155,33 @@ fun CleanupLabScreen(
         val fixture = fixture()
         val asrModel = asr()
         val pause = settings.pauseSilenceSeconds
-        val runConfig = config(pause)
+        val runConfigs = seamSelection.rawSeamModes.map { config(pause, rawSeam = it) }
         launch {
-            val set = unitSet ?: engine.buildUnitSet(fixture, asrModel, pause) { progress = it }
-                .also { unitSet = it }
-            val result = if (full) {
-                engine.runFullReplay(fixture, asrModel, pause, runConfig) { progress = it }
+            val set = if (full) {
+                unitSet
             } else {
-                engine.runCleanup(set, runConfig) { progress = it }
+                unitSet ?: engine.buildUnitSet(fixture, asrModel, pause) { progress = it }
+                    .also { unitSet = it }
             }
-            runs = listOf(result) + runs
-            CleanupLabCsv.append(context, result)
-            progress = LabProgress("Done", 1f, CleanupLabMetrics.describe(result.metrics))
+            var lastResult: LabRunResult? = null
+            runConfigs.forEachIndexed { idx, runConfig ->
+                val runPrefix = if (runConfigs.size > 1) "[${idx + 1}/${runConfigs.size}] " else ""
+                val result = if (full) {
+                    engine.runFullReplay(fixture, asrModel, pause, runConfig) { p ->
+                        progress = p.copy(phase = "$runPrefix${p.phase}")
+                    }
+                } else {
+                    engine.runCleanup(requireNotNull(set), runConfig) { p ->
+                        progress = p.copy(phase = "$runPrefix${p.phase}")
+                    }
+                }
+                runs = listOf(result) + runs
+                CleanupLabCsv.append(context, result)
+                lastResult = result
+            }
+            lastResult?.let {
+                progress = LabProgress("Done", 1f, CleanupLabMetrics.describe(it.metrics))
+            }
         }
     }
 
@@ -249,6 +272,15 @@ fun CleanupLabScreen(
                                     selected = n == healing,
                                     onClick = { healing = n },
                                     label = { Text(n.toString()) },
+                                )
+                            }
+                        }
+                        ChipGroup("Seam context") {
+                            LabSeamSelection.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = mode == seamSelection,
+                                    onClick = { seamSelection = mode },
+                                    label = { Text(mode.label) },
                                 )
                             }
                         }

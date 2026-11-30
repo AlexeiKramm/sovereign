@@ -1,6 +1,7 @@
 package io.github.alexeikramm.sovereign.ui.cleanuplab
 
 import io.github.alexeikramm.sovereign.cleanup.ConversationRebuildPolicy
+import io.github.alexeikramm.sovereign.cleanup.SeamSource
 import kotlinx.serialization.Serializable
 
 /**
@@ -47,6 +48,7 @@ data class LabConfig(
     val profileId: String,
     val profileName: String,
     val rules: String,
+    val rawSeam: Boolean = false,
 ) {
     val label: String
         get() = buildString {
@@ -56,6 +58,7 @@ data class LabConfig(
             append(" · heal$healingSentences")
             append(" · ")
             append(profileName)
+            if (rawSeam) append(" · rawseam")
         }
 }
 
@@ -85,6 +88,9 @@ data class LabUnitResult(
     val decodeTimeMs: Double,
     val promptTokens: Long,
     val generatedTokens: Long,
+    val seamSource: String = SeamSource.NONE.name,
+    val seamFallbackReason: String? = null,
+    val overlapRevised: Boolean = false,
 )
 
 /** The end-to-end outcome of one configuration: the joined text, the metrics, and the position curve. */

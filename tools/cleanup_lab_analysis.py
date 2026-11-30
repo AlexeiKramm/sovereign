@@ -98,13 +98,29 @@ def verify(run, units):
     return bad
 
 
+def raw_seam_flag(row):
+    return (row.get("raw_seam") or "false").strip().lower() == "true"
+
+
+def run_key(row):
+    return (
+        row["fixture_id"],
+        row["asr_model"],
+        row["llm_model"],
+        row["max_turns"],
+        row["healing"],
+        "raw" if raw_seam_flag(row) else "cleaned",
+        row["profile"],
+    )
+
+
 def group_units(units):
     """Group unit rows into runs; merge same-config groups written within 5 s (second straddle)."""
     def t(s):
         return datetime.strptime(s, "%Y-%m-%dT%H:%M:%S").timestamp()
     groups = []
     for u in sorted(units, key=lambda r: (r["timestamp"], int(r["unit_index"]))):
-        cfg = (u["fixture_id"], u["asr_model"], u["llm_model"], u["max_turns"], u["healing"], u["profile"])
+        cfg = run_key(u)
         if groups and groups[-1]["cfg"] == cfg and abs(t(u["timestamp"]) - t(groups[-1]["ts"])) <= 5:
             groups[-1]["rows"].append(u)
         else:
@@ -133,10 +149,9 @@ def main(runs_path, units_path):
     by_ts = {g["ts"]: g["rows"] for g in groups}
 
     def units_for(run):
-        if run["timestamp"] in by_ts:
+        cfg = run_key(run)
+        if run["timestamp"] in by_ts and by_ts[run["timestamp"]] and run_key(by_ts[run["timestamp"]][0]) == cfg:
             return by_ts[run["timestamp"]]
-        cfg = (run["fixture_id"], run["asr_model"], run["llm_model"], run["max_turns"],
-               run["healing"], run["profile"])
         cand = [g for g in groups if g["cfg"] == cfg]
         if not cand:
             return []
@@ -144,12 +159,32 @@ def main(runs_path, units_path):
         best = min(cand, key=lambda g: abs(datetime.strptime(g["ts"], "%Y-%m-%dT%H:%M:%S").timestamp() - rt))
         return best["rows"]
 
-    print("=" * 108)
+    def seam_stats(urs):
+        overlap_passes = 0
+        revised = 0
+        fallbacks = defaultdict(int)
+        for u in urs:
+            src = (u.get("seam_source") or "").strip().upper()
+            has_overlap = src in ("CLEANED", "RAW")
+            if has_overlap:
+                overlap_passes += 1
+                if (u.get("overlap_revised") or "").strip().lower() == "true":
+                    revised += 1
+            reason = (u.get("seam_fallback_reason") or "").strip()
+            if reason:
+                fallbacks[reason] += 1
+        fb_total = sum(fallbacks.values())
+        fb_pct = (100.0 * fb_total / overlap_passes) if overlap_passes else 0.0
+        rev_pct = (100.0 * revised / overlap_passes) if overlap_passes else 0.0
+        reasons_str = ",".join(f"{k}:{v}" for k, v in sorted(fallbacks.items())) if fallbacks else "-"
+        return overlap_passes, fb_total, fb_pct, rev_pct, reasons_str
+
+    print("=" * 136)
     print("RUNS  (aggregate from runs.csv; '%' columns verified against the stored raw/cleaned text)")
-    print("=" * 108)
-    print(f"{'timestamp':19} {'fixture':22} {'llm':11} {'mt':>2} {'heal':>4} {'units':>5} {'fail':>4} "
-          f"{'rawF':>5} {'leftF':>5} {'rem%':>6} {'new%':>6} {'e2eDel':>7} {'e2eAdd':>7} "
-          f"{'content':>7} {'clW':>5} {'wall':>5} {'ms/u':>5}  verify")
+    print("=" * 136)
+    print(f"{'timestamp':19} {'fixture':20} {'llm':11} {'mt':>2} {'heal':>4} {'seam':7} {'units':>5} {'fail':>4} "
+          f"{'rawF':>5} {'leftF':>5} {'rem%':>6} {'new%':>6} {'e2eDel':>6} {'e2eAdd':>6} "
+          f"{'content':>7} {'rev%':>6} {'fb%':>6} {'fbReasons':16} {'clW':>5} {'wall':>5} {'ms/u':>5}  verify")
     for run in runs:
         urs = units_for(run)
         if not urs:
@@ -163,15 +198,18 @@ def main(runs_path, units_path):
         dele, add, content = e2e(run)
         ms_u = int(run["llm_active_ms"]) / max(1, len(urs))
         newp = 100 * (a - b) / a if a else float("nan")
-        print(f"{run['timestamp']:19} {run['fixture_id'][:22]:22} {run['llm_model']:11} "
-              f"{run['max_turns']:>2} {run['healing']:>4} {run['units']:>5} {run['failed_units']:>4} "
+        seam_label = "raw" if raw_seam_flag(run) else "cleaned"
+        _, _, fb_pct, rev_pct, reasons_str = seam_stats(urs)
+        print(f"{run['timestamp']:19} {run['fixture_id'][:20]:20} {run['llm_model']:11} "
+              f"{run['max_turns']:>2} {run['healing']:>4} {seam_label:7} {run['units']:>5} {run['failed_units']:>4} "
               f"{run['raw_fillers']:>5} {run['leftover_fillers']:>5} "
-              f"{float(run['filler_removal'])*100:>6.1f} {newp:>6.1f} {dele:>7} {add:>7} "
-              f"{content:>7} {run['cleaned_words']:>5} {int(run['wall_ms'])//1000:>5} {ms_u:>5.0f}  "
+              f"{float(run['filler_removal'])*100:>6.1f} {newp:>6.1f} {dele:>6} {add:>6} "
+              f"{content:>7} {rev_pct:>6.1f} {fb_pct:>6.1f} {reasons_str[:16]:16} {run['cleaned_words']:>5} "
+              f"{int(run['wall_ms'])//1000:>5} {ms_u:>5.0f}  "
               f"{'ok' if not bad else 'MISMATCH ' + str(bad)}")
 
     print("\nnew-speech filler removal by turn-in-conversation bucket (overlap stripped):")
-    print(f"{'config':24}{'turn0-2':>10}{'turn3-9':>10}{'turn10+':>10}")
+    print(f"{'config':32}{'turn0-2':>10}{'turn3-9':>10}{'turn10+':>10}")
     for run in runs:
         urs = units_for(run)
         if not urs:
@@ -188,8 +226,9 @@ def main(runs_path, units_path):
             x, y = buck[k]
             return f"{100*(x-y)/x:.0f}%" if x else "n/a"
 
-        cfg = f"{run['llm_model']} turn{run['max_turns']}"
-        print(f"{cfg:24}{pc('0-2'):>10}{pc('3-9'):>10}{pc('10+'):>10}")
+        seam_label = "raw" if raw_seam_flag(run) else "cleaned"
+        cfg = f"{run['llm_model']} turn{run['max_turns']} {seam_label}"
+        print(f"{cfg:32}{pc('0-2'):>10}{pc('3-9'):>10}{pc('10+'):>10}")
 
 
 if __name__ == "__main__":

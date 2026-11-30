@@ -141,6 +141,7 @@ class CleanupLabEngine(private val context: Context) {
             dispatcher = cleanupDispatcher,
             rules = { config.rules },
             healingSentencesCount = { config.healingSentences },
+            rawSeamContext = { config.rawSeam },
             maxTurns = { config.maxTurns },
             onCommitted = {},
             onPass = { pass ->
@@ -230,6 +231,7 @@ class CleanupLabEngine(private val context: Context) {
             settings = settings,
             rules = { config.rules },
             healing = config.healingSentences,
+            rawSeam = config.rawSeam,
             maxTurns = config.maxTurns,
             probes = probes,
             onPass = { telemetry.add(it) },
@@ -304,6 +306,13 @@ class CleanupLabEngine(private val context: Context) {
                 decodeTimeMs = pass.decodeTimeMs,
                 promptTokens = pass.promptTokens,
                 generatedTokens = pass.generatedTokens,
+                seamSource = pass.seamSource.name,
+                seamFallbackReason = pass.seamFallbackReason?.name,
+                overlapRevised = CleanupLabMetrics.isOverlapRevised(
+                    cleanedOverlap = pass.cleanedOverlap,
+                    cleanedUnit = pass.cleanedText,
+                    cleanedOk = pass.cleaned,
+                ),
             )
         }
         val rawText = pipeline.rawText
@@ -338,6 +347,7 @@ class CleanupLabEngine(private val context: Context) {
         settings: AppSettings,
         rules: () -> String,
         healing: Int,
+        rawSeam: Boolean = false,
         maxTurns: Int,
         probes: Probes,
         onPass: (CleanupPassTelemetry) -> Unit = {},
@@ -352,6 +362,7 @@ class CleanupLabEngine(private val context: Context) {
             timings = { settings.listenerTimings() },
             cleanupRules = rules,
             healingSentencesCount = { healing },
+            rawSeamContext = { rawSeam },
             maxTurns = { maxTurns },
             onText = { _, _, _ -> },
             onUnitCut = { text -> probes.onCut(text) },
@@ -389,6 +400,13 @@ class CleanupLabEngine(private val context: Context) {
             decodeTimeMs = pass.decodeTimeMs,
             promptTokens = pass.promptTokens,
             generatedTokens = pass.generatedTokens,
+            seamSource = pass.seamSource.name,
+            seamFallbackReason = pass.seamFallbackReason?.name,
+            overlapRevised = CleanupLabMetrics.isOverlapRevised(
+                cleanedOverlap = pass.cleanedOverlap,
+                cleanedUnit = pass.cleanedText,
+                cleanedOk = pass.cleaned,
+            ),
         )
     }
 

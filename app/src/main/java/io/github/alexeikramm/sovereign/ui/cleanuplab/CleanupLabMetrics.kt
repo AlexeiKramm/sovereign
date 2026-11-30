@@ -125,6 +125,24 @@ object CleanupLabMetrics {
         removedWords(rawText, cleanedText).count { it !in FILLER_WORDS && it !in STOPWORDS }
 
     /**
+     * True when a successful pass's output does **not** start with the cleaned overlap it replaces,
+     * compared after normalising case and punctuation — the cheap signal that the model revised an
+     * earlier sentence across the seam.
+     */
+    fun isOverlapRevised(
+        cleanedOverlap: String,
+        cleanedUnit: String,
+        cleanedOk: Boolean,
+    ): Boolean {
+        if (!cleanedOk || cleanedOverlap.isBlank()) return false
+        val overlapTokens = WordDiffCalculator.tokenizeWords(cleanedOverlap)
+        if (overlapTokens.isEmpty()) return false
+        val outputTokens = WordDiffCalculator.tokenizeWords(cleanedUnit)
+        if (outputTokens.size < overlapTokens.size) return true
+        return outputTokens.subList(0, overlapTokens.size) != overlapTokens
+    }
+
+    /**
      * Aggregate metrics for a run. Filler/stutter/number counts are linear; alignment is summed per
      * unit so a multi-hour transcript never allocates a full quadratic table.
      */
