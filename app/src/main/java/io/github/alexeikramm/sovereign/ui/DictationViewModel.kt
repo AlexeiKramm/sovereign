@@ -213,6 +213,9 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
     private val _healingSentencesCount = MutableStateFlow(settings.healingSentencesCount)
     val healingSentencesCount: StateFlow<Int> = _healingSentencesCount.asStateFlow()
 
+    private val _rawSeamContext = MutableStateFlow(settings.rawSeamContext)
+    val rawSeamContext: StateFlow<Boolean> = _rawSeamContext.asStateFlow()
+
     private val _maxTurns = MutableStateFlow(settings.maxTurns)
     val maxTurns: StateFlow<Int> = _maxTurns.asStateFlow()
 
@@ -546,6 +549,11 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         settings.healingSentencesCount = clamped
     }
 
+    fun setRawSeamContext(enabled: Boolean) {
+        _rawSeamContext.value = enabled
+        settings.rawSeamContext = enabled
+    }
+
     /** 0 = no turn limit; up to 8 segments. See [AppSettings.maxTurns]. */
     fun onMaxTurnsChange(value: Int) {
         val clamped = value.coerceIn(0, 8)
@@ -557,6 +565,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         onPauseFieldChange(ListenerTimings.formatSeconds(AppSettings.DEFAULT_PAUSE_SILENCE_S))
         onStopFieldChange(ListenerTimings.formatSeconds(AppSettings.DEFAULT_STOP_AFTER_SILENCE_S))
         onHealingSentencesCountChange(AppSettings.DEFAULT_HEALING_SENTENCES_COUNT)
+        setRawSeamContext(AppSettings.DEFAULT_RAW_SEAM_CONTEXT)
         onMaxTurnsChange(AppSettings.DEFAULT_MAX_TURNS)
     }
 
@@ -805,6 +814,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         _pauseField.value = field(settings.pauseSilenceSeconds)
         _stopField.value = field(settings.stopAfterSilenceSeconds)
         _healingSentencesCount.value = settings.healingSentencesCount
+        _rawSeamContext.value = settings.rawSeamContext
         _maxTurns.value = settings.maxTurns
         _floatingPillEnabled.value = settings.floatingPillEnabled
         _floatingPillOnlyWhenKeyboardOpen.value = settings.floatingPillOnlyWhenKeyboardOpen

@@ -121,6 +121,7 @@ class DictationSession(
         timings = { settings.listenerTimings() },
         cleanupRules = { profileStore.activeProfile().rules },
         healingSentencesCount = { settings.healingSentencesCount },
+        rawSeamContext = { settings.rawSeamContext },
         maxTurns = { settings.maxTurns },
         cleanupMode = { settings.cleanupMode },
         onText = onText,
@@ -128,7 +129,15 @@ class DictationSession(
         onPartialText = onPartialText,
         onUnitCut = onUnitCut,
         onUnitCommitted = onUnitCommitted,
-        onCleanupPass = onCleanupPass,
+        onCleanupPass = { pass ->
+            Log.i(
+                TAG,
+                "cleanup pass #${pass.index}: cleaned=${pass.cleaned} seam=${pass.seamSource}" +
+                    (pass.seamFallbackReason?.let { " fallback=$it" } ?: "") +
+                    " turns=${pass.turnsInConversation} activeMs=${pass.activeMs}",
+            )
+            onCleanupPass(pass)
+        },
         cleanupSessionStartGraceMs = CLEANUP_WARMUP_GRACE_MS,
     )
 

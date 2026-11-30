@@ -52,6 +52,7 @@ class DictationPipeline(
     timings: () -> ListenerTimings,
     private val cleanupRules: () -> String,
     healingSentencesCount: () -> Int,
+    rawSeamContext: () -> Boolean = { false },
     /**
      * Rebuild the cleanup conversation after this many segments, even when the cache is not full
      * (0 = no turn limit). Read per unit; the pill leaves it at 0, the Cleanup Lab varies it.
@@ -122,6 +123,7 @@ class DictationPipeline(
         dispatcher = cleanupDispatcher,
         rules = cleanupRules,
         healingSentencesCount = healingSentencesCount,
+        rawSeamContext = rawSeamContext,
         maxTurns = maxTurns,
         onCommitted = { commit -> onCleanupCommit(commit) },
         onPass = onCleanupPass,

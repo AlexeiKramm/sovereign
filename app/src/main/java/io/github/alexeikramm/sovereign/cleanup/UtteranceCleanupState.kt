@@ -26,6 +26,7 @@ data class CleanupCommit(
 class UtteranceCleanupState {
 
     private val committed = StringBuilder()
+    private val rawCommitted = StringBuilder()
 
     /** Units finished, and how they got there. */
     var units: Int = 0
@@ -44,6 +45,13 @@ class UtteranceCleanupState {
     /** The cleaned text so far: the context the next unit's pass is given (D-032 rule 5). */
     val carriedTail: String get() = committed.toString()
 
+    /** The raw ASR words of every unit processed this utterance, joined with single spaces. */
+    val rawTail: String get() = rawCommitted.toString()
+
+    /** Character length of any text seeded before raw tracking began (no raw counterpart exists). */
+    var seedLength: Int = 0
+        private set
+
     /**
      * Starts from text that is already committed — units that went to the cursor before the cleanup stage
      * engaged, at the start of an utterance or while the model was still loading. Seeding it keeps the
@@ -51,14 +59,26 @@ class UtteranceCleanupState {
      * cleaned utterance.
      */
     fun seed(text: String) {
-        if (text.isNotEmpty()) committed.append(text)
+        if (text.isNotEmpty()) {
+            committed.append(text)
+            seedLength = committed.length
+        }
     }
 
-    fun onPass(pass: CleanupPass, seam: SeamSplit? = null): CleanupCommit {
+    fun onPass(
+        pass: CleanupPass,
+        seam: SeamSplit? = null,
+        rawUnit: String = pass.unit,
+    ): CleanupCommit {
         val raw = if (pass.cleaned) pass.text else pass.unit
         units++
         if (pass.cleaned) cleanedUnits++ else failedUnits++
         totalActiveCleanMs += pass.activeMs
+        val trimmedRawUnit = rawUnit.trim()
+        if (trimmedRawUnit.isNotEmpty()) {
+            if (rawCommitted.isNotEmpty()) rawCommitted.append(' ')
+            rawCommitted.append(trimmedRawUnit)
+        }
         val body = raw.trim()
         if (body.isEmpty()) {
             return CleanupCommit(text = "", cleaned = pass.cleaned, note = pass.note, prefix = "")
@@ -92,6 +112,8 @@ class UtteranceCleanupState {
 
     fun reset() {
         committed.clear()
+        rawCommitted.clear()
+        seedLength = 0
         units = 0
         cleanedUnits = 0
         failedUnits = 0

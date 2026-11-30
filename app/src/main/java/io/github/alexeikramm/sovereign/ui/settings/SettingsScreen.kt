@@ -270,6 +270,7 @@ fun SettingsScreen(
     val litertSpeculativeDecoding by viewModel.litertSpeculativeDecoding.collectAsStateWithLifecycle()
     val litertContextWindow by viewModel.litertContextWindow.collectAsStateWithLifecycle()
     val healingSentencesCount by viewModel.healingSentencesCount.collectAsStateWithLifecycle()
+    val rawSeamContext by viewModel.rawSeamContext.collectAsStateWithLifecycle()
     val maxTurns by viewModel.maxTurns.collectAsStateWithLifecycle()
     val idleTimeoutMinutes by viewModel.modelIdleTimeoutMinutes.collectAsStateWithLifecycle()
     val unloadOnScreenOff by viewModel.unloadOnScreenOff.collectAsStateWithLifecycle()
@@ -772,6 +773,15 @@ fun SettingsScreen(
                         },
                         minusEnabled = healingSentencesCount > 1,
                         plusEnabled = healingSentencesCount < 10,
+                    )
+
+                    SettingsDivider(startIndent = 0.dp)
+
+                    SettingsToggleRow(
+                        title = "Raw seam context",
+                        subtitle = "Send raw ASR words for the healing overlap instead of previously cleaned text (falls back when alignment is uncertain)",
+                        checked = rawSeamContext,
+                        onCheckedChange = viewModel::setRawSeamContext,
                     )
 
                     SettingsDivider(startIndent = 0.dp)

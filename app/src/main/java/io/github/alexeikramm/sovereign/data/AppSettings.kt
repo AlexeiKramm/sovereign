@@ -415,6 +415,15 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit { putInt(KEY_HEALING_SENTENCES_COUNT, value) }
 
     /**
+     * When true, seam healing maps the cleaned overlap boundary back to raw ASR words and sends
+     * those raw words to the model instead of the previously cleaned overlap (falling back per
+     * pass when alignment is not confident). Off by default until evaluated in the Cleanup Lab.
+     */
+    var rawSeamContext: Boolean
+        get() = prefs.getBoolean(KEY_RAW_SEAM_CONTEXT, DEFAULT_RAW_SEAM_CONTEXT)
+        set(value) = prefs.edit { putBoolean(KEY_RAW_SEAM_CONTEXT, value) }
+
+    /**
      * Rebuild the cleanup conversation after this many segments even when the KV cache is not near
      * full. 0 means no turn limit: one conversation until the cache triggers a rebuild, which is the
      * old behaviour. Default 2 — a small cleanup model drifts as its context fills (Cleanup Lab,
@@ -614,6 +623,7 @@ class AppSettings(context: Context) {
         private const val KEY_SERVER_KEEP_SCREEN_AWAKE = "server_keep_screen_awake"
         private const val KEY_SERVER_DIM_WHEN_IDLE = "server_dim_when_idle"
         private const val KEY_HEALING_SENTENCES_COUNT = "healing_sentences_count"
+        private const val KEY_RAW_SEAM_CONTEXT = "raw_seam_context"
         private const val KEY_MAX_TURNS = "cleanup_max_turns"
         private const val KEY_FLOATING_PILL_ENABLED = "floating_pill_enabled"
         private const val KEY_FLOATING_PILL_ONLY_KEYBOARD = "floating_pill_only_keyboard"
@@ -672,6 +682,7 @@ class AppSettings(context: Context) {
         const val MIN_PILL_SNAP_DAMPING = 0.5f
         const val MAX_PILL_SNAP_DAMPING = 1.5f
         const val DEFAULT_HEALING_SENTENCES_COUNT = 3
+        const val DEFAULT_RAW_SEAM_CONTEXT = false
         /** Turn cap for the cleanup conversation; 0 = no limit. See [AppSettings.maxTurns]. */
         const val DEFAULT_MAX_TURNS = 2
         const val DEFAULT_ONBOARDING_COMPLETED = false

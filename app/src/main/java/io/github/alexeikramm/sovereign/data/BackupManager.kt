@@ -76,6 +76,7 @@ object BackupManager {
             unloadOnKeyboardClose = settings.unloadOnKeyboardClose,
             modelIdleTimeoutMinutes = settings.modelIdleTimeoutMinutes,
             healingSentencesCount = settings.healingSentencesCount,
+            rawSeamContext = settings.rawSeamContext,
             maxTurns = settings.maxTurns,
             floatingPillEnabled = settings.floatingPillEnabled,
             floatingPillOnlyWhenKeyboardOpen = settings.floatingPillOnlyWhenKeyboardOpen,
@@ -173,6 +174,7 @@ object BackupManager {
         settings.unloadOnKeyboardClose = s.unloadOnKeyboardClose
         settings.modelIdleTimeoutMinutes = s.modelIdleTimeoutMinutes
         settings.healingSentencesCount = s.healingSentencesCount
+        settings.rawSeamContext = s.rawSeamContext
         settings.maxTurns = s.maxTurns
         settings.floatingPillEnabled = s.floatingPillEnabled
         settings.floatingPillOnlyWhenKeyboardOpen = s.floatingPillOnlyWhenKeyboardOpen

@@ -248,7 +248,7 @@ object WordDiffCalculator {
         return merged
     }
 
-    private fun normalizeForDiff(token: String): String {
+    internal fun normalizeForDiff(token: String): String {
         return token.lowercase().filter { it.isLetterOrDigit() }
     }
 

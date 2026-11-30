@@ -51,6 +51,10 @@ data class CleanupPassTelemetry(
     val promptTokens: Long,
     val generatedTokens: Long,
     val note: String,
+    val seamSource: SeamSource = SeamSource.NONE,
+    val seamFallbackReason: FallbackReason? = null,
+    /** The cleaned overlap (`SeamSplit.strippedOverlap`) this pass replaces, or empty if none. */
+    val cleanedOverlap: String = "",
 )
 
 class CleanupPipeline(
@@ -61,6 +65,8 @@ class CleanupPipeline(
     private val rules: () -> String,
     /** Number of sentences to rewrite across pause boundaries for seam healing. */
     private val healingSentencesCount: () -> Int = { 0 },
+    /** When true, seam healing sends mapped raw ASR words for the overlap instead of cleaned text. */
+    private val rawSeamContext: () -> Boolean = { false },
     /**
      * Rebuild the conversation after this many segments even when the cache is not near full
      * (0 = no turn limit). Read per pass, like [rules], so the Cleanup Lab can vary it per run.
@@ -137,11 +143,38 @@ class CleanupPipeline(
             for (request in channel) {
                 val unit = request.text
                 val healingCount = healingSentencesCount()
-                val seam = if (healingCount > 0 && state.carriedTail.isNotBlank()) {
-                    SeamHealer.split(state.carriedTail, healingCount)
+                val carriedTail = state.carriedTail
+                val seam = if (healingCount > 0 && carriedTail.isNotBlank()) {
+                    SeamHealer.split(carriedTail, healingCount)
                 } else null
                 val hasOverlap = seam != null && seam.strippedOverlap.isNotBlank()
-                val textToClean = if (hasOverlap) "${seam.strippedOverlap} ${unit.trim()}" else unit
+                val seamSource: SeamSource
+                val seamFallbackReason: FallbackReason?
+                val overlapForModel: String
+                if (!hasOverlap) {
+                    seamSource = SeamSource.NONE
+                    seamFallbackReason = null
+                    overlapForModel = ""
+                } else if (rawSeamContext()) {
+                    val cleanedBoundary = carriedTail.length - seam.overlapText.length
+                    when (val mapped = RawSeamMapper.map(carriedTail, cleanedBoundary, state.rawTail, state.seedLength)) {
+                        is RawSeamResult.Mapped -> {
+                            seamSource = SeamSource.RAW
+                            seamFallbackReason = null
+                            overlapForModel = mapped.rawOverlap
+                        }
+                        is RawSeamResult.Fallback -> {
+                            seamSource = SeamSource.CLEANED
+                            seamFallbackReason = mapped.reason
+                            overlapForModel = seam.strippedOverlap
+                        }
+                    }
+                } else {
+                    seamSource = SeamSource.CLEANED
+                    seamFallbackReason = null
+                    overlapForModel = seam.strippedOverlap
+                }
+                val textToClean = if (hasOverlap) "$overlapForModel ${unit.trim()}" else unit
                 val tokensBefore = engine.tokenCount
                 val passStart = MonotonicClock.nowMs()
                 val pass = runCatching { engine.clean(textToClean, rules()) }
@@ -172,7 +205,7 @@ class CleanupPipeline(
                     finalPass
                 }
                 val effectiveSeam = if (settledPass.cleaned) seam else null
-                onCommitted(state.onPass(settledPass, effectiveSeam))
+                onCommitted(state.onPass(settledPass, effectiveSeam, rawUnit = unit))
 
                 // Conversation policy. `turnsInConversation` is the count *before* this pass's rebuild
                 // decision, which is what a quality-vs-position plot wants on the x-axis. The turn rule
@@ -202,6 +235,9 @@ class CleanupPipeline(
                         promptTokens = settledPass.promptTokens,
                         generatedTokens = settledPass.generatedTokens,
                         note = settledPass.note,
+                        seamSource = seamSource,
+                        seamFallbackReason = seamFallbackReason,
+                        cleanedOverlap = if (hasOverlap) seam.strippedOverlap else "",
                     ),
                 )
 
