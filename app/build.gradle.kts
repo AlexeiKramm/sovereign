@@ -37,9 +37,8 @@ android {
         applicationId = "io.github.alexeikramm.sovereign"
         minSdk = 30
         targetSdk = 36
-        // Initial public release (v0.1.0).
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         // The local tier's runtime AAR carries four ABIs (arm64-v8a, armeabi-v7a, x86, x86_64)
         // at ~48 MB. The target device is arm64 (D-009) and there is no usable emulator on the

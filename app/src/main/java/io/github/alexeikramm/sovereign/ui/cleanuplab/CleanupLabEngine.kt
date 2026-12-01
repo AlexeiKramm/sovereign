@@ -155,6 +155,7 @@ class CleanupLabEngine(private val context: Context) {
         )
 
         val startedAt = MonotonicClock.nowMs()
+        var assembledCleanedText = ""
         try {
             onProgress(LabProgress("Cleaning", 0f, "Loading ${spec.label}…"))
             llm.load().getOrThrow()
@@ -162,6 +163,9 @@ class CleanupLabEngine(private val context: Context) {
             pipeline.begin()
             unitSet.units.forEach { pipeline.submit(it.text) }
             pipeline.drain()
+            // Capture the de-duplicated committed tail before `finally` calls `abortAndJoin()`,
+            // which resets `pipeline.state` and would otherwise clear `carriedTail`.
+            assembledCleanedText = pipeline.state.carriedTail
         } finally {
             // Stop the cleanup worker before releasing the model: `Engine.close()` must not race a
             // native pass that is still in flight (a swallowed close failure leaks the model).
@@ -189,7 +193,7 @@ class CleanupLabEngine(private val context: Context) {
         // The assembled committed text, not a join of per-pass outputs: with seam healing the model's
         // reply repeats the overlap, and it is the pipeline's `overlapToDelete` bookkeeping (inside
         // `UtteranceCleanupState`) that removes the duplicate. Joining raw outputs double-counts it.
-        val cleanedText = pipeline.state.carriedTail.ifBlank { units.joinToString(" ") { it.cleanedUnit } }
+        val cleanedText = assembledCleanedText.ifBlank { units.joinToString(" ") { it.cleanedUnit } }
         return LabRunResult(
             config = config,
             units = units,

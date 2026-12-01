@@ -17,8 +17,8 @@ class ServerEndpointTest {
 
     @Test
     fun `a site-local IPv4 is preferred over a routable one`() {
-        val picked = ServerEndpoint.pickIpv4(addresses("8.8.8.8", "192.0.2.50"))
-        assertEquals("192.0.2.50", picked)
+        val picked = ServerEndpoint.pickIpv4(addresses("8.8.8.8", "10.0.0.5"))
+        assertEquals("10.0.0.5", picked)
     }
 
     @Test
