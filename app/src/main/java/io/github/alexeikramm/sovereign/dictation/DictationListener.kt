@@ -20,4 +20,5 @@ class DictationListener(
     val onAudioLevel: (Float) -> Unit = {},
     val onModelResidencyChanged: (asrLoaded: Boolean, cleanupLoaded: Boolean) -> Unit = { _, _ -> },
     val onEditModeChanged: (EditModeState) -> Unit = {},
+    val onEditStatus: (String) -> Unit = {},
 )

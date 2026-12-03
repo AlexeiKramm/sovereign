@@ -94,6 +94,8 @@ class DictationPipeline(
     private val cleanupSessionStartGraceMs: Long = 0L,
     /** Called on [mainDispatcher] whenever Voice Edit Mode state changes. */
     private val onEditModeChanged: (EditModeState) -> Unit = {},
+    /** Called on [mainDispatcher] with a short status note when an edit fails or makes no change. */
+    private val onEditStatus: (String) -> Unit = {},
 ) {
 
     private val raw = StringBuilder()
@@ -170,8 +172,8 @@ class DictationPipeline(
             synchronized(editStateLock) { canUndoEdit = canUndo }
             publishEditModeState()
         },
-        onEditFailed = {
-            scope.launch(mainDispatcher) { onCleanupUnavailable() }
+        onEditStatus = { message ->
+            scope.launch(mainDispatcher) { onEditStatus(message) }
         },
     )
 
@@ -388,10 +390,20 @@ class DictationPipeline(
         resetEditModeState()
     }
 
-    /** Restores the pre-edit snapshot via the serial cleanup worker (deterministic, no LLM). */
+    /**
+     * Restores the pre-edit snapshot deterministically (no LLM). While recording is active, runs
+     * through the serial cleanup worker; after `finish()` (e.g. tapping Undo in the Review card),
+     * pops the saved snapshot directly on [mainDispatcher].
+     */
     fun undoLastEdit() {
-        if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_SEGMENT) {
-            cleanup.submitUndo()
+        if (!cleanupEngaged || activeCleanupMode != CleanupMode.PER_SEGMENT) return
+        if (cleanup.submitUndo()) return
+        val restored = cleanup.popUndoSnapshotAfterDrain() ?: return
+        scope.launch(mainDispatcher) {
+            committed.setLength(0)
+            committed.append(restored)
+            emit()
+            onUnitCommitted(committed.toString())
         }
     }
 
@@ -524,7 +536,7 @@ class DictationPipeline(
                     if (cleanupEngaged) {
                         cleanup.submitEdit(unit.trim())
                     } else {
-                        scope.launch(mainDispatcher) { onCleanupUnavailable() }
+                        scope.launch(mainDispatcher) { onEditStatus("Edit requires LLM cleanup") }
                     }
                     publishEditModeState()
                 }
@@ -547,7 +559,7 @@ class DictationPipeline(
                 } else if (cleanupEngaged) {
                     cleanup.submitEdit(trigger.instruction)
                 } else {
-                    scope.launch(mainDispatcher) { onCleanupUnavailable() }
+                    scope.launch(mainDispatcher) { onEditStatus("Edit requires LLM cleanup") }
                 }
                 publishEditModeState()
                 true

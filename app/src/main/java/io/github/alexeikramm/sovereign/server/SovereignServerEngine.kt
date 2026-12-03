@@ -100,6 +100,7 @@ class SovereignServerEngine(
 
         override fun onEditModeChanged(active: Boolean) {
             val sid = activeSessionId() ?: return
+            if (lastPipelineState == PipelineState.IDLE || lastPipelineState == PipelineState.ERROR) return
             emit(MessageType.STATE_CHANGED, StateChangedPayload(sid, lastPipelineState, editMode = active))
         }
     }

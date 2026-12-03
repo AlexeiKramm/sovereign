@@ -9,8 +9,28 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ServerProtocolEditModeTest {
+
+    @Test
+    fun `shared golden vector state_changed_edit_mode decodes and re-encodes identically`() {
+        val vectorFile = listOf(
+            File("fixtures/phone-server-desktop/protocol-vectors/state_changed_edit_mode.json"),
+            File("../fixtures/phone-server-desktop/protocol-vectors/state_changed_edit_mode.json"),
+            File("../../fixtures/phone-server-desktop/protocol-vectors/state_changed_edit_mode.json"),
+        ).firstOrNull { it.isFile } ?: error("state_changed_edit_mode.json not found")
+
+        val raw = vectorFile.readText(Charsets.UTF_8)
+        val decoded = ServerProtocol.decode(raw)
+        assertTrue("Expected Decoded, got $decoded", decoded is DecodeResult.Decoded)
+        val msg = (decoded as DecodeResult.Decoded).message
+        assertEquals(MessageType.STATE_CHANGED, msg.type)
+        val payload = msg.payload as StateChangedPayload
+        assertEquals(PipelineState.LISTENING, payload.state)
+        assertEquals(true, payload.editMode)
+        assertEquals(Json.parseToJsonElement(raw), Json.parseToJsonElement(ServerProtocol.encode(msg)))
+    }
 
     @Test
     fun `STATE_CHANGED omits editMode when null and serializes true or false when set`() {

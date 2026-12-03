@@ -20,8 +20,9 @@ object EditPrompt {
             "and a spoken edit request inside <instruction> tags. The request may be casual or " +
             "conversational (\"hey, change X to Y\", \"take that word out from between A and B\", " +
             "\"delete the last sentence\"). Apply the requested edit to <text> and preserve " +
-            "everything not mentioned. Output only the updated text: no greeting, notes, quotes, " +
-            "or tags. If the request deletes all of <text>, output exactly $EMPTY_SENTINEL.\n\n" +
+            "everything not mentioned. If the request refers to something not in <text>, output " +
+            "<text> unchanged. Output only the updated text: no greeting, notes, quotes, or tags. " +
+            "If the request deletes all of <text>, output exactly $EMPTY_SENTINEL.\n\n" +
             "Example 1\n" +
             "<text>\nWe will ship the beta next Tuesday. It needs one more check.\n</text>\n" +
             "<instruction>\nhey can you change Tuesday to Thursday\n</instruction>\n" +
@@ -53,25 +54,8 @@ object EditPrompt {
      *         non-blank updated text on normal edit, or `null` when the reply is blank/invalid.
      */
     fun parse(raw: String): String? {
-        var text = raw.trim()
-        if (text.isEmpty()) return null
-
-        text = text.removePrefix("<text>").trim()
-        text = text.removeSuffix("</text>").trim()
-
-        if (text.startsWith("```")) {
-            val afterFence = text.removePrefix("```")
-            val firstNewline = afterFence.indexOf('\n')
-            text = if (firstNewline >= 0) afterFence.substring(firstNewline + 1) else afterFence
-            text = text.trim().removeSuffix("```").trim()
-        }
-
-        text = LEADING_LABEL.replaceFirst(text, "").trim()
-
-        if (text.length > 1 && text.first() == '"' && text.last() == '"') {
-            text = text.substring(1, text.length - 1).trim()
-        }
-
+        if (raw.isBlank()) return null
+        val text = CleanupPrompt.stripWrapper(raw, tag = "text", labelRegex = LEADING_LABEL)
         if (text.isEmpty()) return null
         if (text.equals(EMPTY_SENTINEL, ignoreCase = true)) return ""
         return text

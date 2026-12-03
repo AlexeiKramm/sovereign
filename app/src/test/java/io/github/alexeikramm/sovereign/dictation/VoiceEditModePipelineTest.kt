@@ -9,9 +9,11 @@ import io.github.alexeikramm.sovereign.cleanup.CleanupPrompt
 import io.github.alexeikramm.sovereign.cleanup.EditModeState
 import io.github.alexeikramm.sovereign.cleanup.EditPrompt
 import io.github.alexeikramm.sovereign.data.CleanupMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -225,7 +227,7 @@ class VoiceEditModePipelineTest {
     }
 
     @Test
-    fun `cleanup off edit fails visibly and does not append command text`() = runBlocking {
+    fun `cleanup off edit fails visibly via onEditStatus and does not append command text`() = runBlocking {
         val asr = ScriptedAsrEngine(
             listOf(
                 "Keep this sentence.",
@@ -233,6 +235,7 @@ class VoiceEditModePipelineTest {
             ),
         )
         val cleaner = RecordingEditCleanupEngine()
+        val editStatuses = mutableListOf<String>()
         var unavailableCount = 0
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
@@ -249,6 +252,7 @@ class VoiceEditModePipelineTest {
             cleanupMode = { CleanupMode.PER_SEGMENT },
             onText = { _, _, _ -> },
             onCleanupUnavailable = { unavailableCount++ },
+            onEditStatus = { editStatuses.add(it) },
         )
 
         pipeline.begin(fresh = true, cleanupEnabled = false)
@@ -260,7 +264,193 @@ class VoiceEditModePipelineTest {
 
         assertEquals("Keep this sentence.", result)
         assertEquals("Keep this sentence.", pipeline.rawText)
-        assertEquals(1, unavailableCount)
+        assertEquals(0, unavailableCount)
+        assertEquals(listOf("Edit requires LLM cleanup"), editStatuses)
+    }
+
+    @Test
+    fun `edit queued behind an in-flight text unit runs strictly in FIFO order without duplication`() = runBlocking {
+        val firstCleanStarted = CompletableDeferred<Unit>()
+        val releaseFirstClean = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        val gatedCleaner = object : CleanupEngine {
+            override val isLoaded: Boolean = true
+            override val lastLoadMs: Long = 0L
+            override val tokenCount: Int get() = 0
+            override val contextTokens: Int get() = 0
+
+            override suspend fun load(): Result<Unit> = Result.success(Unit)
+            override suspend fun clean(unit: String, rules: String): CleanupPass {
+                order.add("clean:$unit")
+                firstCleanStarted.complete(Unit)
+                releaseFirstClean.await()
+                return CleanupPass(unit = unit, text = "First bad sentence.", cleaned = true, note = "fake")
+            }
+            override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass {
+                order.add("edit:${messages.user}")
+                return CleanupPass(unit = messages.user, text = "First good sentence.", cleaned = true, note = "fake-edit")
+            }
+            override fun unload() {}
+        }
+
+        val asr = ScriptedAsrEngine(
+            listOf(
+                "first bad sentence",
+                "Edit mode, change bad to good",
+            ),
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val pipeline = DictationPipeline(
+            asrEngine = asr,
+            asrDispatcher = Dispatchers.Default,
+            cleanupEngine = gatedCleaner,
+            cleanupDispatcher = Dispatchers.Default,
+            scope = scope,
+            mainDispatcher = Dispatchers.Default,
+            timings = { ListenerTimings() },
+            cleanupRules = { CleanupPrompt.DEFAULT_RULES },
+            healingSentencesCount = { 3 },
+            cleanupMode = { CleanupMode.PER_SEGMENT },
+            onText = { _, _, _ -> },
+        )
+
+        pipeline.begin(fresh = true, cleanupEnabled = true)
+        pipeline.beginSession()
+        pipeline.open("en")
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        firstCleanStarted.await()
+        // Enqueue edit while the first text unit is still suspended inside clean().
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        val finishDeferred = async { pipeline.finish() }
+        releaseFirstClean.complete(Unit)
+        val result = finishDeferred.await()
+
+        assertEquals(2, order.size)
+        assertTrue(order[0].startsWith("clean:"))
+        assertTrue(order[1].startsWith("edit:"))
+        assertTrue("Edit must see the settled first unit: ${order[1]}", order[1].contains("First bad sentence."))
+        assertEquals("First good sentence.", result)
+    }
+
+    @Test
+    fun `failed edit leaves text untouched, does not trigger cleanupUnavailable, and keeps hasAppliedEdit false`() = runBlocking {
+        val asr = ScriptedAsrEngine(
+            listOf(
+                "Keep this intact.",
+                "Edit mode, change something",
+            ),
+        )
+        val cleaner = RecordingEditCleanupEngine(editFn = { "" })
+        val editStatuses = mutableListOf<String>()
+        var unavailableCount = 0
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+        val pipeline = DictationPipeline(
+            asrEngine = asr,
+            asrDispatcher = Dispatchers.Unconfined,
+            cleanupEngine = cleaner,
+            cleanupDispatcher = Dispatchers.Unconfined,
+            scope = scope,
+            mainDispatcher = Dispatchers.Unconfined,
+            timings = { ListenerTimings() },
+            cleanupRules = { CleanupPrompt.DEFAULT_RULES },
+            healingSentencesCount = { 3 },
+            cleanupMode = { CleanupMode.PER_SEGMENT },
+            onText = { _, _, _ -> },
+            onCleanupUnavailable = { unavailableCount++ },
+            onEditStatus = { editStatuses.add(it) },
+        )
+
+        pipeline.begin(fresh = true, cleanupEnabled = true)
+        pipeline.beginSession()
+        pipeline.open("en")
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        val result = pipeline.finish()
+
+        assertEquals("Keep this intact.", result)
+        assertFalse(pipeline.hasAppliedEdit)
+        assertEquals(0, unavailableCount)
+        assertEquals(listOf("Edit couldn't be applied"), editStatuses)
+    }
+
+    @Test
+    fun `no-change edit does not push undo snapshot or flip hasAppliedEdit`() = runBlocking {
+        val asr = ScriptedAsrEngine(
+            listOf(
+                "Unchanged sentence.",
+                "Edit mode, change Tuesday to Thursday",
+            ),
+        )
+        val cleaner = RecordingEditCleanupEngine(editFn = { "Unchanged sentence." })
+        val editStatuses = mutableListOf<String>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+        val pipeline = DictationPipeline(
+            asrEngine = asr,
+            asrDispatcher = Dispatchers.Unconfined,
+            cleanupEngine = cleaner,
+            cleanupDispatcher = Dispatchers.Unconfined,
+            scope = scope,
+            mainDispatcher = Dispatchers.Unconfined,
+            timings = { ListenerTimings() },
+            cleanupRules = { CleanupPrompt.DEFAULT_RULES },
+            healingSentencesCount = { 3 },
+            cleanupMode = { CleanupMode.PER_SEGMENT },
+            onText = { _, _, _ -> },
+            onEditStatus = { editStatuses.add(it) },
+        )
+
+        pipeline.begin(fresh = true, cleanupEnabled = true)
+        pipeline.beginSession()
+        pipeline.open("en")
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        val result = pipeline.finish()
+
+        assertEquals("Unchanged sentence.", result)
+        assertFalse(pipeline.hasAppliedEdit)
+        assertFalse(pipeline.editModeState.canUndo)
+        assertEquals(listOf("No change"), editStatuses)
+    }
+
+    @Test
+    fun `undo button still restores pre-edit text after finish drains the queue`() = runBlocking {
+        val asr = ScriptedAsrEngine(
+            listOf(
+                "Original sentence.",
+                "Edit mode, rewrite it",
+            ),
+        )
+        val cleaner = RecordingEditCleanupEngine(editFn = { "Edited sentence." })
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+        val pipeline = DictationPipeline(
+            asrEngine = asr,
+            asrDispatcher = Dispatchers.Unconfined,
+            cleanupEngine = cleaner,
+            cleanupDispatcher = Dispatchers.Unconfined,
+            scope = scope,
+            mainDispatcher = Dispatchers.Unconfined,
+            timings = { ListenerTimings() },
+            cleanupRules = { CleanupPrompt.DEFAULT_RULES },
+            healingSentencesCount = { 3 },
+            cleanupMode = { CleanupMode.PER_SEGMENT },
+            onText = { _, _, _ -> },
+        )
+
+        pipeline.begin(fresh = true, cleanupEnabled = true)
+        pipeline.beginSession()
+        pipeline.open("en")
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        pipeline.onFrames(frameBytes, frameBytes.size)
+        assertEquals("Edited sentence.", pipeline.finish())
+        assertTrue(pipeline.editModeState.canUndo)
+
+        // Tap Undo in Review mode after finish() has closed the cleanup queue.
+        pipeline.undoLastEdit()
+        assertEquals("Original sentence.", pipeline.committedText)
+        assertFalse(pipeline.editModeState.canUndo)
     }
 
     @Test

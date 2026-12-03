@@ -154,21 +154,28 @@ object CleanupPrompt {
     }
 
 
+    private val LEADING_LABEL = Regex(
+        "^(cleaned( text| segment| version)?|rewritten( text| segment| version)?|transformed( text| segment| version)?|output|result)\\s*:\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+
     /**
      * Lifts the text out of whatever wrapper the model put around it. Deliberately conservative in the
      * everyday sense: it strips the `<transcript>` tags, fences, and a leading label, and otherwise
      * keeps every character, because the one thing a cleanup pass must never do is quietly rewrite the
      * speaker.
      */
-    fun parse(raw: String): String {
+    fun parse(raw: String): String = stripWrapper(raw, tag = "transcript", labelRegex = LEADING_LABEL)
+
+    /**
+     * Shared unwrapper for both [CleanupPrompt.parse] and [EditPrompt.parse]: strips echoed XML
+     * tags, markdown code fences, a leading label, and outer straight quotes.
+     */
+    internal fun stripWrapper(raw: String, tag: String, labelRegex: Regex): String {
         var text = raw.trim()
+        text = text.removePrefix("<$tag>").trim()
+        text = text.removeSuffix("</$tag>").trim()
 
-        // The model sometimes echoes the <transcript> wrapper from the user message.
-        text = text.removePrefix("<transcript>").trim()
-        text = text.removeSuffix("</transcript>").trim()
-
-        // ```…``` fences (the model's habit when it thinks it is formatting markup). The opening
-        // fence's whole line goes, so an optional language tag goes with it.
         if (text.startsWith("```")) {
             val afterFence = text.removePrefix("```")
             val firstNewline = afterFence.indexOf('\n')
@@ -176,11 +183,8 @@ object CleanupPrompt {
             text = text.trim().removeSuffix("```").trim()
         }
 
-        // A leading label such as "Cleaned text:", "Rewritten text:" or "Transformed text:".
-        val label = Regex("^(cleaned( text| segment| version)?|rewritten( text| segment| version)?|transformed( text| segment| version)?|output|result)\\s*:\\s*", RegexOption.IGNORE_CASE)
-        text = label.replaceFirst(text, "").trim()
+        text = labelRegex.replaceFirst(text, "").trim()
 
-        // Straight quotes wrapped around the whole thing.
         if (text.length > 1 && text.first() == '"' && text.last() == '"') {
             text = text.substring(1, text.length - 1).trim()
         }

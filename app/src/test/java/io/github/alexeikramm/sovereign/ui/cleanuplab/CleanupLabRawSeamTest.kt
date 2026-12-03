@@ -4,6 +4,7 @@ import io.github.alexeikramm.sovereign.cleanup.CleanupEngine
 import io.github.alexeikramm.sovereign.cleanup.CleanupPass
 import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
 import io.github.alexeikramm.sovereign.cleanup.CleanupPipeline
+import io.github.alexeikramm.sovereign.cleanup.CleanupPrompt
 import io.github.alexeikramm.sovereign.cleanup.FallbackReason
 import io.github.alexeikramm.sovereign.cleanup.SeamSource
 import kotlinx.coroutines.CoroutineScope
@@ -188,7 +189,10 @@ class CleanupLabRawSeamTest {
                     // Model revises "It is late" -> "It is too late"
                     CleanupPass(unit, "It is too late and we need more time.", true, "ok")
                 }
-            override fun unload() {}
+            override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
+            CleanupPass.failed(messages.user, "unused")
+
+        override fun unload() {}
         }
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

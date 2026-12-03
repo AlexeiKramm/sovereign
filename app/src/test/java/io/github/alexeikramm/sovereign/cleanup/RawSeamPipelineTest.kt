@@ -25,6 +25,9 @@ class RawSeamPipelineTest {
             receivedInputs.add(unit)
             return responder(unit)
         }
+        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
+            CleanupPass.failed(messages.user, "unused")
+
         override fun unload() {}
     }
 

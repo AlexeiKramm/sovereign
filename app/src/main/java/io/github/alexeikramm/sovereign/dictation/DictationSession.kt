@@ -65,6 +65,8 @@ class DictationSession(
     private val onModelResidencyChanged: (asrLoaded: Boolean, cleanupLoaded: Boolean) -> Unit = { _, _ -> },
     /** Fires whenever Voice Edit Mode state changes (breathing border, sticky mode, undo availability). */
     private val onEditModeChanged: (EditModeState) -> Unit = {},
+    /** Fires with a short user-facing status when an edit fails or makes no change. */
+    private val onEditStatus: (String) -> Unit = {},
 ) {
 
     private val appContext = context.applicationContext
@@ -151,6 +153,10 @@ class DictationSession(
                 "edit mode state: active=${state.active} sticky=${state.sticky} busy=${state.busy} canUndo=${state.canUndo}",
             )
             onEditModeChanged(state)
+        },
+        onEditStatus = { message ->
+            Log.i(TAG, "edit status: $message")
+            onEditStatus(message)
         },
     )
 

@@ -275,28 +275,11 @@ class LiteRtLmCleanupEngine(
 
             val started = SystemClock.elapsedRealtime()
             try {
-                var ttftMs = 0.0
-                var firstToken = true
-                val textBuilder = StringBuilder()
-                var generatedTokens = 0L
-
-                val messageFlow = conversation.sendMessageAsync(messageToSend)
-                messageFlow.collect { msg ->
-                    val textContent = msg.contents.contents
-                        .filterIsInstance<Content.Text>()
-                        .joinToString("") { it.text }
-                    if (textContent.isNotEmpty()) {
-                        if (firstToken) {
-                            ttftMs = (SystemClock.elapsedRealtime() - started).toDouble()
-                            firstToken = false
-                        }
-                        textBuilder.append(textContent)
-                        generatedTokens++
-                    }
-                }
-
+                val reply = collectReply(conversation, messageToSend, started)
+                val ttftMs = reply.ttftMs
+                val generatedTokens = reply.generatedTokens
                 var totalDecodeTimeMs = (SystemClock.elapsedRealtime() - started).toDouble()
-                val rawText = textBuilder.toString()
+                val rawText = reply.text
                 val cleaned = CleanupPrompt.parse(rawText)
 
                 val totalActiveMs = SystemClock.elapsedRealtime() - started
@@ -383,17 +366,9 @@ class LiteRtLmCleanupEngine(
             val conversation = eng.createConversation(conversationConfig(messages.system))
             val started = SystemClock.elapsedRealtime()
             try {
-                val textBuilder = StringBuilder()
-                conversation.sendMessageAsync(messages.user).collect { msg ->
-                    val textContent = msg.contents.contents
-                        .filterIsInstance<Content.Text>()
-                        .joinToString("") { it.text }
-                    if (textContent.isNotEmpty()) {
-                        textBuilder.append(textContent)
-                    }
-                }
+                val reply = collectReply(conversation, messages.user, started)
                 val totalActiveMs = SystemClock.elapsedRealtime() - started
-                val rawText = textBuilder.toString().trim()
+                val rawText = reply.text.trim()
                 Log.i(
                     TAG,
                     "edit pass done: user=${messages.user.length}ch reply=${rawText.length}ch activeMs=${totalActiveMs}",
@@ -423,6 +398,42 @@ class LiteRtLmCleanupEngine(
                 runCatching { conversation.close() }
             }
         }
+    }
+
+    private data class CollectedReply(
+        val text: String,
+        val ttftMs: Double,
+        val generatedTokens: Long,
+    )
+
+    private suspend fun collectReply(
+        conversation: Conversation,
+        userMessage: String,
+        startedAtMs: Long,
+    ): CollectedReply {
+        var ttftMs = 0.0
+        var firstToken = true
+        val textBuilder = StringBuilder()
+        var generatedTokens = 0L
+
+        conversation.sendMessageAsync(userMessage).collect { msg ->
+            val textContent = msg.contents.contents
+                .filterIsInstance<Content.Text>()
+                .joinToString("") { it.text }
+            if (textContent.isNotEmpty()) {
+                if (firstToken) {
+                    ttftMs = (SystemClock.elapsedRealtime() - startedAtMs).toDouble()
+                    firstToken = false
+                }
+                textBuilder.append(textContent)
+                generatedTokens++
+            }
+        }
+        return CollectedReply(
+            text = textBuilder.toString(),
+            ttftMs = ttftMs,
+            generatedTokens = generatedTokens,
+        )
     }
 
     override fun unload() {

@@ -723,6 +723,7 @@ class FloatingOverlayService : Service() {
                     cleanupModelLoaded = cleanupLoaded
                 },
                 onEditModeChanged = { state -> editModeState = state },
+                onEditStatus = { message -> showTransientStatus(message) },
             ),
         )
     }

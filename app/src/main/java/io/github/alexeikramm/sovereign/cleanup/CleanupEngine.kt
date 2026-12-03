@@ -60,11 +60,11 @@ interface CleanupEngine {
      * active session conversation. Used by Voice Edit Mode (Plan B); callers close the active
      * dictation session first so two KV caches never coexist.
      *
-     * Returns the raw model reply in [CleanupPass.text] (unparsed by `CleanupPrompt.parse`) so
-     * the caller can interpret its own protocol (e.g. `EditPrompt.EMPTY_SENTINEL`).
+     * **Abstract, deliberately: no interface default** — a compiler error beats a silently
+     * unforwarded wrapper. Returns the raw model reply in [CleanupPass.text] (unparsed by
+     * `CleanupPrompt.parse`) so the caller can interpret its own protocol (e.g. `<EMPTY>`).
      */
-    suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-        CleanupPass.failed(messages.user, "standalone edit not supported by this cleanup engine")
+    suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass
 
     /** Releases the model. Called on teardown and by the settings screen's explicit release. */
     fun unload()

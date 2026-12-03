@@ -10,6 +10,7 @@ import io.github.alexeikramm.sovereign.cleanup.CleanupEngine
 import io.github.alexeikramm.sovereign.cleanup.CleanupPass
 import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
 import io.github.alexeikramm.sovereign.cleanup.CleanupPipeline
+import io.github.alexeikramm.sovereign.cleanup.CleanupPrompt
 import io.github.alexeikramm.sovereign.cleanup.LiteRtLmCleanupEngine
 import io.github.alexeikramm.sovereign.cleanup.LiteRtLmModelSpec
 import io.github.alexeikramm.sovereign.cleanup.LiteRtLmModels
@@ -490,6 +491,9 @@ class CleanupLabEngine(private val context: Context) {
         override suspend fun load(): Result<Unit> = Result.success(Unit)
         override suspend fun clean(unit: String, rules: String): CleanupPass =
             CleanupPass.failed(unit, "cleanup disabled")
+
+        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
+            CleanupPass.failed(messages.user, "cleanup disabled")
         override fun unload() {}
         override val tokenCount: Int = 0
         override val contextTokens: Int = 0

@@ -105,8 +105,8 @@ class CleanupPipeline(
     private val onEditBusyChanged: (Boolean) -> Unit = {},
     /** Fired on the cleanup worker whenever the undo stack changes between empty and non-empty. */
     private val onUndoStackChanged: (Boolean) -> Unit = {},
-    /** Fired on the cleanup worker when an edit pass fails closed. */
-    private val onEditFailed: (String) -> Unit = {},
+    /** Fired on the cleanup worker with a short user-facing status when an edit fails or makes no change. */
+    private val onEditStatus: (String) -> Unit = {},
 ) {
 
     private var queue: Channel<CleanupWork>? = null
@@ -300,18 +300,14 @@ class CleanupPipeline(
         try {
             val current = state.carriedTail
             if (current.isBlank()) {
-                onEditFailed("nothing to edit")
+                onEditStatus("Nothing to edit")
                 return
             }
             val healingCount = healingSentencesCount()
             val editSentences = if (healingCount > 0) healingCount else DEFAULT_EDIT_SENTENCES
             val seam = SeamHealer.split(current, editSentences)
             val targetTail = seam.overlapText.ifBlank { current }
-            val prefix = if (current.endsWith(targetTail)) {
-                current.substring(0, current.length - targetTail.length)
-            } else {
-                ""
-            }
+            val prefix = current.substring(0, current.length - targetTail.length)
 
             // Close the active dictation session before opening the standalone edit conversation
             // so two KV caches never coexist and deleted text is evicted from model memory.
@@ -328,7 +324,16 @@ class CleanupPipeline(
             val parsed = if (pass.cleaned) EditPrompt.parse(pass.text) else null
             val maxAllowed = maxOf(targetTail.length * 2, MIN_EDIT_MAX_CHARS)
             if (parsed == null || parsed.length > maxAllowed) {
-                onEditFailed(if (!pass.cleaned) pass.note else "edit output invalid")
+                onEditStatus("Edit couldn't be applied")
+                engine.startSession(rules())
+                turnsSinceRebuild = 0
+                return
+            }
+
+            // A reply identical to the target tail means the request didn't match anything in the
+            // window: do not record a no-op undo point or flip `hasAppliedEdit`.
+            if (parsed == targetTail.trim()) {
+                onEditStatus("No change")
                 engine.startSession(rules())
                 turnsSinceRebuild = 0
                 return
@@ -410,10 +415,23 @@ class CleanupPipeline(
         channel.trySend(CleanupWork.Edit(instruction))
     }
 
-    /** Enqueues a deterministic Undo onto the same serial worker queue. */
-    fun submitUndo() {
-        val channel = queue ?: return
-        channel.trySend(CleanupWork.Undo)
+    /** Enqueues a deterministic Undo onto the same serial worker queue. Returns false if drained. */
+    fun submitUndo(): Boolean {
+        val channel = queue ?: return false
+        return channel.trySend(CleanupWork.Undo).isSuccess
+    }
+
+    /**
+     * Pops the most recent undo snapshot directly when the worker queue is closed (e.g. when the
+     * user taps Undo in the Review card after recording has stopped).
+     */
+    fun popUndoSnapshotAfterDrain(): String? {
+        if (queue != null) return null
+        val restored = undoStack.removeLastOrNull() ?: return null
+        onUndoStackChanged(undoStack.isNotEmpty())
+        state.reset()
+        state.seed(restored)
+        return restored
     }
 
     /**

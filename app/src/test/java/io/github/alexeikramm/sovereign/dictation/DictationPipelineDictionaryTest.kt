@@ -66,6 +66,9 @@ class DictationPipelineDictionaryTest {
             receivedUnits.add(unit)
             return CleanupPass(unit = unit, text = transform(unit), cleaned = true, note = "fake")
         }
+        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
+            CleanupPass.failed(messages.user, "unused")
+
         override fun unload() {}
     }
 

@@ -56,6 +56,10 @@ class DictationRouter(private val captureOwner: () -> SessionArbiter.Owner?) {
         captureTarget()?.onEditModeChanged?.invoke(state)
     }
 
+    fun onEditStatus(message: String) {
+        captureTarget()?.onEditStatus?.invoke(message)
+    }
+
     // --- Broadcast: every registered listener --------------------------------------------------
 
     fun onCleanupUnavailable() {

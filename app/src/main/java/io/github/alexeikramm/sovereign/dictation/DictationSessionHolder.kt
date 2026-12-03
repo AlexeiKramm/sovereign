@@ -68,5 +68,6 @@ object DictationSessionHolder {
         onAudioLevel = router::onAudioLevel,
         onModelResidencyChanged = router::onModelResidencyChanged,
         onEditModeChanged = router::onEditModeChanged,
+        onEditStatus = router::onEditStatus,
     )
 }
