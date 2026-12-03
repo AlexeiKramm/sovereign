@@ -71,7 +71,7 @@ object CleanupPrompt {
 
     /**
      * The default profile (D-097, D-098, D-149). A compact numbered task plus **worked examples** —
-     * condensed for a 2B model so total prompt length stays below the 3,015-char baseline while
+     * rebalanced for a 2B model so total prompt length stays below the 3,015-char baseline while
      * covering fillers, repetition, self-corrections (including mid-sentence "sorry, <restatement>"
      * and misheard-word repairs), nonsensical ASR homophones (licensed by [SAFETY_CORE]), run-on
      * splitting without clause drops, and numbers. Deliberately **layout-free**: never asks for
@@ -100,7 +100,7 @@ object CleanupPrompt {
             "\n" +
             "Example 4\n" +
             "Input: it costs five dollars pair user\n" +
-            "Output: It costs 5 dollars per user.\n" +
+            "Output: It costs \$5 per user.\n" +
             "\n" +
             "Example 5\n" +
             "Input: how long does it take to boil an egg you know\n" +
