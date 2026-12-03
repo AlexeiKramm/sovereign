@@ -38,6 +38,8 @@ data class LiteRtLmModelSpec(
     val targetHardware: String = "GPU / CPU (Universal)",
     val supportsSpeculativeDecoding: Boolean = true,
     val supportsGpu: Boolean = true,
+    val npuOnly: Boolean = false,
+    val sideloadOnly: Boolean = false,
     val sampling: SamplingParams = SamplingParams.DEFAULT,
     val downloadUrlOverride: String? = null,
 ) {
@@ -104,17 +106,43 @@ object LiteRtLmModels {
     )
 
     /**
-     * Active LiteRT-LM catalog.
+     * Local-only Qualcomm Hexagon NPU build (Snapdragon 8 Elite Gen 5 / SM8850, 4K context).
+     * Hidden from [ALL] by default; exposed only when the user unlocks NPU mode in Settings.
+     * Sideloaded via wireless ADB rather than downloaded from the internet.
+     */
+    val GEMMA_4_E2B_NPU_SM8850 = LiteRtLmModelSpec(
+        id = "gemma-4-e2b-npu-sm8850",
+        label = "Gemma4 E2B (NPU · SM8850)",
+        repository = "local/gemma-4-e2b-npu-sm8850",
+        fileName = "gemma-4-E2B-it_qualcomm_sm8850_4k.litertlm",
+        sha256 = "dac22df20e8cf4c078154ab5d18072a6f9f6f961d280c17e0479449def15cead",
+        approximateBytes = 2_620_391_424L,
+        note = "Qualcomm Hexagon NPU build for Snapdragon 8 Elite Gen 5 (4K context · ADB sideloaded).",
+        targetHardware = "Qualcomm NPU (SM8850)",
+        supportsSpeculativeDecoding = false,
+        supportsGpu = false,
+        npuOnly = true,
+        sideloadOnly = true,
+        sampling = SamplingParams(temperature = 0.2, topK = 64, topP = 0.95, seed = 0),
+    )
+
+    /**
+     * Active LiteRT-LM catalog (default visible models).
      */
     val ALL: List<LiteRtLmModelSpec> = listOf(
         GEMMA_4_E2B,
     )
+
+    /** Catalog offered in the Models tab; includes the hidden SM8850 NPU model only when unlocked. */
+    fun catalog(includeNpu: Boolean): List<LiteRtLmModelSpec> =
+        if (includeNpu) ALL + GEMMA_4_E2B_NPU_SM8850 else ALL
 
     val DEFAULT: LiteRtLmModelSpec get() = ALL.first()
 
     fun byId(id: String?): LiteRtLmModelSpec =
         ALL.firstOrNull { it.id == id }
             ?: when (id) {
+                GEMMA_4_E2B_NPU_SM8850.id -> GEMMA_4_E2B_NPU_SM8850
                 GEMMA_3_1B_QAT.id -> GEMMA_3_1B_QAT
                 GEMMA_4_E4B.id -> GEMMA_4_E4B
                 else -> DEFAULT

@@ -86,6 +86,11 @@ android {
     }
 
     packaging {
+      jniLibs {
+        // Qualcomm QNN / LiteRT NPU dispatch libraries (libLiteRtDispatch_Qualcomm.so,
+        // libQnnHtp*.so) must be extracted to nativeLibraryDir so Backend.NPU can load them.
+        useLegacyPackaging = true
+      }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // BouncyCastle ships the same LICENSE/NOTICE text in all three jars; the app already
@@ -187,6 +192,8 @@ dependencies {
   // see tools/fetch_sherpa_aar.sh, which pins the same version as the catalog entry above.
   implementation(files(sherpaOnnxAar))
 
-  // On-device LLM cleanup runtime: Google LiteRT-LM for GPU/CPU inference
-  implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.0")
+  // On-device LLM cleanup runtime: Google LiteRT-LM (GPU/CPU + Qualcomm Hexagon NPU on npu-sm8850)
+  implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
+  implementation("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.4.1")
+  implementation("com.qualcomm.qti:qnn-runtime:2.52.0")
 }

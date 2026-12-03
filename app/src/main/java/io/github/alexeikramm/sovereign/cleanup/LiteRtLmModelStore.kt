@@ -18,20 +18,32 @@ object LiteRtLmModelStore {
         return dir
     }
 
+    /**
+     * External app-specific storage (`/sdcard/Android/data/<pkg>/files/models/litertlm`),
+     * writable via wireless `adb push` on release builds without root or storage permissions.
+     */
+    fun getSideloadDirectory(context: Context): File {
+        val dir = context.getExternalFilesDir("models/litertlm") ?: getDirectory(context)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
     fun getModelFile(context: Context, spec: LiteRtLmModelSpec): File {
-        return File(getDirectory(context), spec.fileName)
+        val dir = if (spec.sideloadOnly) getSideloadDirectory(context) else getDirectory(context)
+        return File(dir, spec.fileName)
     }
 
     fun isInstalled(context: Context, spec: LiteRtLmModelSpec): Boolean {
         val file = getModelFile(context, spec)
-        return file.isFile && file.length() == spec.approximateBytes
+        if (!file.isFile) return false
+        return if (spec.sideloadOnly) file.length() > 0L else file.length() == spec.approximateBytes
     }
 
     suspend fun remove(context: Context, spec: LiteRtLmModelSpec): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val file = getModelFile(context, spec)
-                val part = File(getDirectory(context), "${spec.fileName}.part")
+                val part = File(file.parentFile ?: getDirectory(context), "${spec.fileName}.part")
                 if (file.exists()) file.delete()
                 if (part.exists()) part.delete()
                 Unit

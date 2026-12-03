@@ -67,7 +67,24 @@ class LiteRtLmCleanupEngine(
          */
         const val CONTEXT_TOKENS = 4096
         private const val TAG = "LiteRtLmCleanup"
+
+        /**
+         * Pure backend selection rule shared by engine load, [isServing], and unit tests:
+         * NPU-only models always run on [EffectiveBackend.NPU] regardless of Settings; regular
+         * models follow the Settings GPU/CPU preference (falling back to CPU when unsupported).
+         */
+        fun resolveBackend(
+            modelSpec: LiteRtLmModelSpec,
+            processor: io.github.alexeikramm.sovereign.data.LiteRtProcessor,
+        ): EffectiveBackend = when {
+            modelSpec.npuOnly -> EffectiveBackend.NPU
+            !modelSpec.supportsGpu -> EffectiveBackend.CPU
+            processor == io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU -> EffectiveBackend.CPU
+            else -> EffectiveBackend.GPU
+        }
     }
+
+    enum class EffectiveBackend { NPU, GPU, CPU }
 
     @Volatile
     private var engine: Engine? = null
@@ -86,19 +103,28 @@ class LiteRtLmCleanupEngine(
 
     fun uses(other: LiteRtLmModelSpec): Boolean = other.id == modelSpec.id
 
+    val effectiveBackend: EffectiveBackend = resolveBackend(modelSpec, processor)
+
     val effectiveProcessor: io.github.alexeikramm.sovereign.data.LiteRtProcessor =
         if (!modelSpec.supportsGpu) io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU else processor
 
+    private val effectiveSpeculative: Boolean =
+        speculativeDecoding && modelSpec.supportsSpeculativeDecoding
+
+    /** NPU AOT-compiled models have a fixed baked 4K KV-cache that cannot be enlarged at runtime. */
+    private val effectiveContextTokens: Int =
+        if (modelSpec.npuOnly) CONTEXT_TOKENS else contextWindowTokens
+
     override fun isServing(settings: io.github.alexeikramm.sovereign.data.AppSettings): Boolean {
-        val expectedProcessor = if (!modelSpec.supportsGpu) {
-            io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU
-        } else {
-            settings.litertProcessor
-        }
+        val expectedBackend = resolveBackend(settings.litertModel, settings.litertProcessor)
+        val expectedSpeculative =
+            settings.litertSpeculativeDecoding && settings.litertModel.supportsSpeculativeDecoding
+        val expectedContext =
+            if (settings.litertModel.npuOnly) CONTEXT_TOKENS else settings.litertContextTokens
         return uses(settings.litertModel) &&
-            effectiveProcessor == expectedProcessor &&
-            speculativeDecoding == settings.litertSpeculativeDecoding &&
-            contextWindowTokens == settings.litertContextTokens
+            effectiveBackend == expectedBackend &&
+            effectiveSpeculative == expectedSpeculative &&
+            effectiveContextTokens == expectedContext
     }
 
     private suspend fun ensureLoaded(): Result<Engine> = withContext(Dispatchers.IO) {
@@ -108,38 +134,46 @@ class LiteRtLmCleanupEngine(
 
             val modelFile = LiteRtLmModelStore.getModelFile(context, modelSpec)
             if (!modelFile.exists()) {
-                throw IllegalStateException("${modelSpec.label} is not on the device — download it in Models")
+                val hint = if (modelSpec.sideloadOnly) {
+                    "push ${modelSpec.fileName} via ADB to ${modelFile.parent}"
+                } else {
+                    "download it in Models"
+                }
+                throw IllegalStateException("${modelSpec.label} is not on the device — $hint")
             }
 
             val started = SystemClock.elapsedRealtime()
-            val backend: Backend = when (processor) {
-                io.github.alexeikramm.sovereign.data.LiteRtProcessor.GPU -> {
-                    if (!modelSpec.supportsGpu) {
-                        Backend.CPU()
-                    } else {
-                        try {
-                            Backend.GPU()
-                        } catch (e: Throwable) {
-                            Backend.CPU()
-                        }
+            val (backend, activeBackendLabel) = when (effectiveBackend) {
+                EffectiveBackend.NPU -> {
+                    val nativeLibDir = context.applicationInfo.nativeLibraryDir
+                    Log.i(TAG, "Initializing Qualcomm NPU backend: model=${modelSpec.fileName} nativeLibDir=$nativeLibDir")
+                    Backend.NPU(nativeLibraryDir = nativeLibDir) to "NPU"
+                }
+                EffectiveBackend.GPU -> {
+                    try {
+                        Backend.GPU() to "GPU"
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "GPU backend init failed (${e.message}), falling back to CPU")
+                        Backend.CPU() to "CPU(fallback)"
                     }
                 }
-                io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU -> Backend.CPU()
+                EffectiveBackend.CPU -> Backend.CPU() to "CPU"
             }
 
-            val effectiveSpeculative = speculativeDecoding && modelSpec.supportsSpeculativeDecoding
+            @Suppress("DEPRECATION")
             ExperimentalFlags.enableSpeculativeDecoding = effectiveSpeculative
             ExperimentalFlags.enableBenchmark = true
 
             val config = EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backend,
+                cacheDir = context.cacheDir.path,
                 // Pin the KV-cache size rather than accepting the runtime's prompt-derived default,
                 // so the rebuild trigger has a known denominator. Logged below once the
                 // engine is up, because the *effective* ceiling is not queryable and the shipped
                 // Gemma 4 E2B bundle has been reported to ignore this and hold only ~2048
                 // (LiteRT-LM issue #3444). The log tells us what this device/bundle really serves.
-                maxNumTokens = contextWindowTokens,
+                maxNumTokens = effectiveContextTokens,
             )
             val created = Engine(config)
             try {
@@ -153,7 +187,11 @@ class LiteRtLmCleanupEngine(
             }
             engine = created
             lastLoadMs = SystemClock.elapsedRealtime() - started
-            Log.i(TAG, "Cleanup engine ready: ${modelSpec.label} · maxNumTokens=$contextWindowTokens · load=${lastLoadMs}ms")
+            Log.i(
+                TAG,
+                "Cleanup engine ready: ${modelSpec.label} · backend=$activeBackendLabel · " +
+                    "maxNumTokens=$effectiveContextTokens · load=${lastLoadMs}ms",
+            )
             created
         }
     }
@@ -216,7 +254,7 @@ class LiteRtLmCleanupEngine(
         get() = sessionConversation?.getTokenCount() ?: 0
 
     /** The KV-cache size this engine loaded with — the rebuild trigger's denominator. */
-    override val contextTokens: Int get() = contextWindowTokens
+    override val contextTokens: Int get() = effectiveContextTokens
 
     /** Reports and logs a rebuild: the figures are the only ground truth for the effective ceiling. */
     override fun onConversationRebuilt(usedTokens: Int, capTokens: Int) {
