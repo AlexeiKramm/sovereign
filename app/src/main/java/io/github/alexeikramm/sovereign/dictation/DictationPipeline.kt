@@ -12,7 +12,9 @@ import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
 import io.github.alexeikramm.sovereign.cleanup.CleanupPipeline
 import io.github.alexeikramm.sovereign.cleanup.ConversationRebuildPolicy
 import io.github.alexeikramm.sovereign.data.CleanupMode
+import io.github.alexeikramm.sovereign.data.DictionaryEntry
 import io.github.alexeikramm.sovereign.engine.MonotonicClock
+import io.github.alexeikramm.sovereign.text.DictionaryReplacer
 import io.github.alexeikramm.sovereign.text.MarkdownLists
 import io.github.alexeikramm.sovereign.text.PanelText
 import io.github.alexeikramm.sovereign.text.UtteranceFinalizer
@@ -60,6 +62,11 @@ class DictationPipeline(
     maxTurns: () -> Int = { ConversationRebuildPolicy.NO_TURN_LIMIT },
     private val cleanupMode: () -> CleanupMode = { CleanupMode.PER_SEGMENT },
     /**
+     * Dictionary entries for deterministic pre-LLM replacement. Snapshotted once in [begin] so the
+     * ASR worker never touches disk per unit while still picking up edits on every new utterance.
+     */
+    private val dictionaryEntries: () -> List<DictionaryEntry> = { emptyList() },
+    /**
      * Called on [mainDispatcher] whenever the utterance's text changes — committed, raw, **or
      * provisional**. Provisional is part of the same contract on purpose: the service mirrors these
      * three strings into its Compose state, so a unit committing has to clear the provisional tail
@@ -89,6 +96,9 @@ class DictationPipeline(
     private var cleanupEngaged = false
     private var activeCleanupMode = CleanupMode.PER_SEGMENT
     private var utteranceLlmMs = 0L
+
+    @Volatile
+    private var activeReplacer: DictionaryReplacer.Compiled = DictionaryReplacer.Compiled.EMPTY
 
     private val textLock = Any()
     private val pendingClean = ArrayDeque<String>()
@@ -168,6 +178,7 @@ class DictationPipeline(
         }
         cleanupEngaged = cleanupEnabled
         activeCleanupMode = if (cleanupEnabled) cleanupMode() else CleanupMode.PER_SEGMENT
+        activeReplacer = DictionaryReplacer.compile(dictionaryEntries())
         if (cleanupEnabled && activeCleanupMode == CleanupMode.PER_SEGMENT) {
             cleanup.begin(committed.toString())
         }
@@ -209,8 +220,9 @@ class DictationPipeline(
         if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_SEGMENT) {
             cleanup.drain()
         } else if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_UTTERANCE) {
-            val textToClean = synchronized(raw) { raw.toString().trim() }
+            val rawUtterance = synchronized(raw) { raw.toString().trim() }
                 .ifBlank { totalUtterance.trim() }
+            val textToClean = activeReplacer.apply(rawUtterance)
             if (textToClean.isNotBlank()) {
                 val passStart = MonotonicClock.nowMs()
                 val pass = runCatching {
@@ -265,7 +277,7 @@ class DictationPipeline(
             withContext(mainDispatcher) {
                 if (committed.isBlank() && totalUtterance.isNotBlank()) {
                     committed.clear()
-                    committed.append(totalUtterance)
+                    committed.append(activeReplacer.apply(totalUtterance))
                 }
             }
         }
@@ -371,29 +383,30 @@ class DictationPipeline(
             if (raw.isNotEmpty() && !raw.endsWith(" ")) raw.append(" ")
             raw.append(unit)
         }
+        val normalizedUnit = activeReplacer.apply(unit)
 
         if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_SEGMENT) {
             // Synchronously stage the unit into pendingClean and clear liveProvisional
             // BEFORE submitting to cleanup worker so the in-flight unit stays visible in gray
             // and cannot be lost to an immediate onCleanupCommit or subsequent partial.
             synchronized(textLock) {
-                pendingClean.addLast(unit.trim())
+                pendingClean.addLast(normalizedUnit.trim())
                 liveProvisional = ""
                 updateProvisionalLocked()
             }
             scope.launch(mainDispatcher) { emit() }
-            cleanup.submit(unit)
+            cleanup.submit(normalizedUnit)
         } else if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_UTTERANCE) {
             // Keep in provisional (gray) until the whole utterance finishes and is cleaned in one pass.
             synchronized(textLock) {
-                pendingClean.addLast(unit.trim())
+                pendingClean.addLast(normalizedUnit.trim())
                 liveProvisional = ""
                 updateProvisionalLocked()
             }
             scope.launch(mainDispatcher) { emit() }
         } else {
             // No cleanup: the unit becomes committed text at once, so the tail is white immediately.
-            scope.launch(mainDispatcher) { commitUnit(unit) }
+            scope.launch(mainDispatcher) { commitUnit(normalizedUnit) }
         }
     }
 

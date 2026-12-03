@@ -15,6 +15,7 @@ import io.github.alexeikramm.sovereign.data.AsrRevisionStore
 import io.github.alexeikramm.sovereign.data.DictionaryStore
 import io.github.alexeikramm.sovereign.data.ProfileStore
 import io.github.alexeikramm.sovereign.engine.ModelResidency
+import io.github.alexeikramm.sovereign.text.DictionaryReplacer
 import java.util.concurrent.Executors
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
@@ -124,6 +125,7 @@ class DictationSession(
         rawSeamContext = { settings.rawSeamContext },
         maxTurns = { settings.maxTurns },
         cleanupMode = { settings.cleanupMode },
+        dictionaryEntries = dictionaryStore::getEntries,
         onText = onText,
         onCleanupUnavailable = onCleanupUnavailable,
         onPartialText = onPartialText,
@@ -309,7 +311,8 @@ class DictationSession(
                 } else {
                     setCleanupLoaded(true)
                 }
-                engine.clean(unit = text, rules = rules)
+                val prepared = DictionaryReplacer.apply(text, dictionaryStore.getEntries())
+                engine.clean(unit = prepared, rules = rules)
             }
         } finally {
             processing = false
