@@ -145,7 +145,13 @@ class DictationSession(
             onCleanupPass(pass)
         },
         cleanupSessionStartGraceMs = CLEANUP_WARMUP_GRACE_MS,
-        onEditModeChanged = onEditModeChanged,
+        onEditModeChanged = { state ->
+            Log.i(
+                TAG,
+                "edit mode state: active=${state.active} sticky=${state.sticky} busy=${state.busy} canUndo=${state.canUndo}",
+            )
+            onEditModeChanged(state)
+        },
     )
 
     init {

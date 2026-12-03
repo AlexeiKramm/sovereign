@@ -372,11 +372,13 @@ class LiteRtLmCleanupEngine(
 
     override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass = lock.withLock {
         val eng = ensureLoaded().getOrElse { error ->
+            Log.w(TAG, "edit pass aborted: engine load failed: ${error.message}")
             return@withLock CleanupPass.failed(
                 messages.user,
                 "LiteRT-LM load failed: ${error.message}",
             )
         }
+        Log.i(TAG, "edit pass start: system=${messages.system.length}ch user=${messages.user.length}ch")
         withContext(Dispatchers.IO) {
             val conversation = eng.createConversation(conversationConfig(messages.system))
             val started = SystemClock.elapsedRealtime()
@@ -394,9 +396,10 @@ class LiteRtLmCleanupEngine(
                 val rawText = textBuilder.toString().trim()
                 Log.i(
                     TAG,
-                    "edit pass: user=${messages.user.length}ch reply=${rawText.length}ch activeMs=${totalActiveMs}",
+                    "edit pass done: user=${messages.user.length}ch reply=${rawText.length}ch activeMs=${totalActiveMs}",
                 )
                 if (rawText.isEmpty()) {
+                    Log.w(TAG, "edit pass failed: empty response")
                     CleanupPass.failed(messages.user, "LiteRT-LM returned empty edit response", messages.user, activeMs = totalActiveMs)
                 } else {
                     CleanupPass(
@@ -409,6 +412,7 @@ class LiteRtLmCleanupEngine(
                     )
                 }
             } catch (e: Exception) {
+                Log.w(TAG, "edit pass exception: ${e::class.java.simpleName}: ${e.message}")
                 CleanupPass.failed(
                     messages.user,
                     "LiteRT-LM edit error: ${e.message}",
