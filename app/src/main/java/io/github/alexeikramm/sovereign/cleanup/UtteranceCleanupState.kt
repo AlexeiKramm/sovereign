@@ -9,6 +9,8 @@ data class CleanupCommit(
     val note: String,
     val prefix: String = " ",
     val overlapToDelete: String = "",
+    /** When true, [text] replaces the entire committed transcript (used by Voice Edit Mode and Undo). */
+    val replaceAll: Boolean = false,
 )
 
 /**

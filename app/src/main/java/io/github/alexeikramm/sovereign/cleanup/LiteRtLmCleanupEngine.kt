@@ -370,6 +370,53 @@ class LiteRtLmCleanupEngine(
         }
     }
 
+    override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass = lock.withLock {
+        val eng = ensureLoaded().getOrElse { error ->
+            return@withLock CleanupPass.failed(
+                messages.user,
+                "LiteRT-LM load failed: ${error.message}",
+            )
+        }
+        withContext(Dispatchers.IO) {
+            val conversation = eng.createConversation(conversationConfig(messages.system))
+            val started = SystemClock.elapsedRealtime()
+            try {
+                val textBuilder = StringBuilder()
+                conversation.sendMessageAsync(messages.user).collect { msg ->
+                    val textContent = msg.contents.contents
+                        .filterIsInstance<Content.Text>()
+                        .joinToString("") { it.text }
+                    if (textContent.isNotEmpty()) {
+                        textBuilder.append(textContent)
+                    }
+                }
+                val totalActiveMs = SystemClock.elapsedRealtime() - started
+                val rawText = textBuilder.toString().trim()
+                if (rawText.isEmpty()) {
+                    CleanupPass.failed(messages.user, "LiteRT-LM returned empty edit response", messages.user, activeMs = totalActiveMs)
+                } else {
+                    CleanupPass(
+                        unit = messages.user,
+                        text = rawText,
+                        cleaned = true,
+                        note = "standalone edit on LiteRT-LM",
+                        promptSent = messages.user,
+                        activeMs = totalActiveMs,
+                    )
+                }
+            } catch (e: Exception) {
+                CleanupPass.failed(
+                    messages.user,
+                    "LiteRT-LM edit error: ${e.message}",
+                    messages.user,
+                    activeMs = SystemClock.elapsedRealtime() - started,
+                )
+            } finally {
+                runCatching { conversation.close() }
+            }
+        }
+    }
+
     override fun unload() {
         closeSession()
         val current = engine

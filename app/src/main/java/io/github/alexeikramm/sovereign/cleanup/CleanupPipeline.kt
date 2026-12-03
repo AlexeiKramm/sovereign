@@ -1,6 +1,7 @@
 package io.github.alexeikramm.sovereign.cleanup
 
 import io.github.alexeikramm.sovereign.engine.MonotonicClock
+import io.github.alexeikramm.sovereign.text.PanelText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,8 +23,23 @@ import kotlinx.coroutines.launch
  * - **A crashed pass fails closed.** Anything thrown while cleaning becomes a failed pass, so the unit's
  *   own text is committed and the utterance survives; a dead worker would silently stop committing text.
  */
-data class CleanupUnit(
-    val text: String,
+/** Work items processed serially by the single [CleanupPipeline] worker in strict FIFO order. */
+sealed interface CleanupWork {
+    data class Text(val text: String) : CleanupWork
+    data class Edit(val instruction: String) : CleanupWork
+    data object Undo : CleanupWork
+}
+
+/** UI-facing state for Voice Edit Mode. */
+data class EditModeState(
+    /** True when the breathing border should be shown (sticky mode, live trigger partial, or edit in flight). */
+    val active: Boolean = false,
+    /** True when in sticky edit mode until `"exit edit mode"` or tap. */
+    val sticky: Boolean = false,
+    /** True while an edit pass is executing on the cleanup worker. */
+    val busy: Boolean = false,
+    /** True when at least one pre-edit snapshot is available for Undo. */
+    val canUndo: Boolean = false,
 )
 
 /**
@@ -85,10 +101,17 @@ class CleanupPipeline(
      * wall-clock time.
      */
     private val sessionStartGraceMs: Long = 0L,
+    /** Fired on the cleanup worker when an edit pass starts/finishes. */
+    private val onEditBusyChanged: (Boolean) -> Unit = {},
+    /** Fired on the cleanup worker whenever the undo stack changes between empty and non-empty. */
+    private val onUndoStackChanged: (Boolean) -> Unit = {},
+    /** Fired on the cleanup worker when an edit pass fails closed. */
+    private val onEditFailed: (String) -> Unit = {},
 ) {
 
-    private var queue: Channel<CleanupUnit>? = null
+    private var queue: Channel<CleanupWork>? = null
     private var worker: Job? = null
+    private val undoStack = ArrayDeque<String>()
 
     /** Segments cleaned since the current conversation was opened; drives the [maxTurns] trigger. */
     private var turnsSinceRebuild: Int = 0
@@ -129,7 +152,9 @@ class CleanupPipeline(
         submitted = 0
         turnsSinceRebuild = 0
         passIndex = 0
-        val channel = Channel<CleanupUnit>(Channel.UNLIMITED)
+        undoStack.clear()
+        onUndoStackChanged(false)
+        val channel = Channel<CleanupWork>(Channel.UNLIMITED)
         queue = channel
         worker = scope.launch(dispatcher) {
             // Open the engine's session **on the cleanup worker**. Creating the conversation prefills
@@ -140,9 +165,18 @@ class CleanupPipeline(
             // so submission order is unchanged.
             if (sessionStartGraceMs > 0) delay(sessionStartGraceMs)
             engine.startSession(rules())
-            for (request in channel) {
-                val unit = request.text
-                val healingCount = healingSentencesCount()
+            for (work in channel) {
+                when (work) {
+                    is CleanupWork.Text -> processTextUnit(work.text)
+                    is CleanupWork.Edit -> processEdit(work.instruction)
+                    CleanupWork.Undo -> processUndo()
+                }
+            }
+        }
+    }
+
+    private suspend fun processTextUnit(unit: String) {
+        val healingCount = healingSentencesCount()
                 val carriedTail = state.carriedTail
                 val seam = if (healingCount > 0 && carriedTail.isNotBlank()) {
                     SeamHealer.split(carriedTail, healingCount)
@@ -259,8 +293,99 @@ class CleanupPipeline(
                     // budget restarts too.
                     turnsSinceRebuild = if (tokensAfter > 0) turnsSinceRebuild + 1 else 0
                 }
+    }
+
+    private suspend fun processEdit(instruction: String) {
+        onEditBusyChanged(true)
+        try {
+            val current = state.carriedTail
+            if (current.isBlank()) {
+                onEditFailed("nothing to edit")
+                return
             }
+            val healingCount = healingSentencesCount()
+            val editSentences = if (healingCount > 0) healingCount else DEFAULT_EDIT_SENTENCES
+            val seam = SeamHealer.split(current, editSentences)
+            val targetTail = seam.overlapText.ifBlank { current }
+            val prefix = if (current.endsWith(targetTail)) {
+                current.substring(0, current.length - targetTail.length)
+            } else {
+                ""
+            }
+
+            // Close the active dictation session before opening the standalone edit conversation
+            // so two KV caches never coexist and deleted text is evicted from model memory.
+            engine.closeSession()
+            val pass = runCatching {
+                engine.runStandalone(EditPrompt.build(targetTail, instruction))
+            }.getOrElse { error ->
+                CleanupPass.failed(
+                    targetTail,
+                    "edit crashed — ${error.message ?: error::class.java.simpleName}",
+                )
+            }
+
+            val parsed = if (pass.cleaned) EditPrompt.parse(pass.text) else null
+            val maxAllowed = maxOf(targetTail.length * 2, MIN_EDIT_MAX_CHARS)
+            if (parsed == null || parsed.length > maxAllowed) {
+                onEditFailed(if (!pass.cleaned) pass.note else "edit output invalid")
+                engine.startSession(rules())
+                turnsSinceRebuild = 0
+                return
+            }
+
+            if (undoStack.size >= MAX_UNDO_DEPTH) {
+                undoStack.removeFirst()
+            }
+            undoStack.addLast(current)
+            onUndoStackChanged(true)
+
+            val newCommitted = joinPrefixAndEditedTail(prefix, parsed)
+            state.reset()
+            state.seed(newCommitted)
+            onCommitted(
+                CleanupCommit(
+                    text = newCommitted,
+                    cleaned = true,
+                    note = NOTE_EDITED,
+                    prefix = "",
+                    replaceAll = true,
+                ),
+            )
+            engine.startSession(rules())
+            turnsSinceRebuild = 0
+        } finally {
+            onEditBusyChanged(false)
         }
+    }
+
+    private suspend fun processUndo() {
+        val restored = undoStack.removeLastOrNull() ?: return
+        onUndoStackChanged(undoStack.isNotEmpty())
+        state.reset()
+        state.seed(restored)
+        onCommitted(
+            CleanupCommit(
+                text = restored,
+                cleaned = true,
+                note = NOTE_UNDO,
+                prefix = "",
+                replaceAll = true,
+            ),
+        )
+        if (engine.isLoaded) {
+            engine.closeSession()
+            engine.startSession(rules())
+            turnsSinceRebuild = 0
+        }
+    }
+
+    private fun joinPrefixAndEditedTail(prefix: String, editedTail: String): String {
+        val cleanPrefix = prefix.trimEnd()
+        val cleanTail = editedTail.trim()
+        if (cleanTail.isEmpty()) return cleanPrefix
+        if (cleanPrefix.isEmpty()) return cleanTail
+        return cleanPrefix + PanelText.unitPrefix(cleanPrefix, cleanTail) + cleanTail
     }
 
     /**
@@ -273,9 +398,22 @@ class CleanupPipeline(
     fun submit(unit: String) {
         val channel = queue ?: return
         if (unit.isBlank()) return
-        if (channel.trySend(CleanupUnit(unit)).isSuccess) {
+        if (channel.trySend(CleanupWork.Text(unit)).isSuccess) {
             submitted++
         }
+    }
+
+    /** Enqueues a Voice Edit Mode instruction onto the same serial worker queue. */
+    fun submitEdit(instruction: String) {
+        val channel = queue ?: return
+        if (instruction.isBlank()) return
+        channel.trySend(CleanupWork.Edit(instruction))
+    }
+
+    /** Enqueues a deterministic Undo onto the same serial worker queue. */
+    fun submitUndo() {
+        val channel = queue ?: return
+        channel.trySend(CleanupWork.Undo)
     }
 
     /**
@@ -300,6 +438,8 @@ class CleanupPipeline(
         worker = null
         submitted = 0
         lastPass = null
+        undoStack.clear()
+        onUndoStackChanged(false)
         if (wasActive) {
             engine.closeSession()
         }
@@ -325,9 +465,19 @@ class CleanupPipeline(
         }
         submitted = 0
         lastPass = null
+        undoStack.clear()
+        onUndoStackChanged(false)
         if (wasActive) {
             engine.closeSession()
         }
         state.reset()
+    }
+
+    companion object {
+        const val DEFAULT_EDIT_SENTENCES = 3
+        const val MAX_UNDO_DEPTH = 10
+        private const val MIN_EDIT_MAX_CHARS = 500
+        const val NOTE_EDITED = "edited"
+        const val NOTE_UNDO = "undo"
     }
 }
