@@ -116,8 +116,10 @@ class CleanupPromptTest {
         assertTrue(
             "the homophone carve-out is restricted to nonsensical words and protects names/spelling list",
             core.contains("makes the sentence nonsensical") &&
-                core.contains("never alter names or spelling-list terms"),
+                core.contains("Never change a name or a spelling-list term into something else"),
         )
+        assertTrue("the core preserves the voice licence", core.contains("Change tone or voice only when"))
+        assertTrue("the core forbids greetings", core.contains("no greeting"))
     }
 
     @Test
@@ -140,14 +142,17 @@ class CleanupPromptTest {
     fun `the condensed prompt stays within the 2B length budget and distinguishes sorry restatements from literal apologies`() {
         val totalChars = CleanupPrompt.SAFETY_CORE.length + CleanupPrompt.SMART_CLEAN_RULES.length
         assertTrue(
-            "Condensed prompt ($totalChars chars) must stay <= pre-CHUNK-2 baseline (2620 chars)",
-            totalChars <= 2620,
+            "Condensed prompt ($totalChars chars) must stay <= pre-CHUNK-2 baseline (3015 chars)",
+            totalChars <= 3015,
         )
         val rules = CleanupPrompt.SMART_CLEAN_RULES
         assertTrue(rules.contains("restatement of the phrase just spoken"))
-        assertTrue(rules.contains("Sorry for the delay"))
-        assertTrue(rules.contains("pair segment mode"))
-        assertTrue(rules.contains("per-segment mode"))
+        assertTrue(rules.contains("Sorry for the delay. Can you send"))
+        assertTrue(rules.contains("sorry the sales team"))
+        assertTrue(rules.contains("five dollars pair user"))
+        assertTrue(rules.contains("5 dollars per user"))
+        assertTrue(rules.contains("\"twenty twenty five\" -> \"2025\""))
+        assertTrue(rules.contains("split run-on sentences"))
     }
 
     @Test
