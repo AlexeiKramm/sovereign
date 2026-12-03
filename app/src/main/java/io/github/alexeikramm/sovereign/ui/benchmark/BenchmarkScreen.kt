@@ -83,7 +83,11 @@ import java.util.Locale
 
 /** The user-facing cleanup tier name, matching the Models screen. */
 private val LiteRtLmModelSpec.tierTitle: String
-    get() = if (id == LiteRtLmModels.GEMMA_4_E2B.id) "Good Polish" else label
+    get() = when (id) {
+        LiteRtLmModels.GEMMA_4_E2B.id -> "Good Polish"
+        LiteRtLmModels.GEMMA_4_E2B_NPU_SM8850.id -> "Good Polish (NPU)"
+        else -> label
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,13 +138,15 @@ fun BenchmarkScreen(
         selectedAsrModel = asrList.firstOrNull { it.id == appSettings.asrModelId } ?: asrList.firstOrNull()
 
         val llmList = withContext(Dispatchers.IO) {
-            LiteRtLmModels.ALL.filter { it.isInstalled(context) }
+            LiteRtLmModels.catalog(includeNpu = appSettings.npuModeUnlocked).filter { it.isInstalled(context) }
         }
         installedLlmModels = llmList
         val initialLlm = llmList.firstOrNull { it.id == appSettings.litertModelId } ?: llmList.firstOrNull()
         selectedLlmModel = initialLlm
-        if (initialLlm?.supportsGpu == false) {
-            selectedComputeUnit = "cpu"
+        selectedComputeUnit = when {
+            initialLlm?.npuOnly == true -> "npu"
+            initialLlm?.supportsGpu == false -> "cpu"
+            else -> "gpu"
         }
     }
 
@@ -316,11 +322,17 @@ fun BenchmarkScreen(
                                 selectedModel = selectedLlmModel,
                                 onModelSelected = { m ->
                                     selectedLlmModel = m
-                                    if (!m.supportsGpu) selectedComputeUnit = "cpu"
+                                    selectedComputeUnit = when {
+                                        m.npuOnly -> "npu"
+                                        !m.supportsGpu -> "cpu"
+                                        selectedComputeUnit == "npu" -> "gpu"
+                                        else -> selectedComputeUnit
+                                    }
                                 },
                             )
 
                             // Compute Target
+                            val isNpuOnly = selectedLlmModel?.npuOnly == true
                             val supportsGpu = selectedLlmModel?.supportsGpu ?: true
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -328,31 +340,47 @@ fun BenchmarkScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    if (supportsGpu) "Compute Target:" else "Compute Target (CPU Only):",
+                                    when {
+                                        isNpuOnly -> "Compute Target (NPU Only):"
+                                        supportsGpu -> "Compute Target:"
+                                        else -> "Compute Target (CPU Only):"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (supportsGpu) {
+                                    if (isNpuOnly) {
                                         FilterChip(
-                                            selected = selectedComputeUnit == "gpu",
-                                            onClick = { selectedComputeUnit = "gpu" },
-                                            label = { Text("GPU") },
+                                            selected = true,
+                                            onClick = { selectedComputeUnit = "npu" },
+                                            label = { Text("NPU") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            ),
+                                        )
+                                    } else {
+                                        if (supportsGpu) {
+                                            FilterChip(
+                                                selected = selectedComputeUnit == "gpu",
+                                                onClick = { selectedComputeUnit = "gpu" },
+                                                label = { Text("GPU") },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                ),
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = selectedComputeUnit == "cpu",
+                                            onClick = { selectedComputeUnit = "cpu" },
+                                            label = { Text("CPU") },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             ),
                                         )
                                     }
-                                    FilterChip(
-                                        selected = selectedComputeUnit == "cpu",
-                                        onClick = { selectedComputeUnit = "cpu" },
-                                        label = { Text("CPU") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        ),
-                                    )
                                 }
                             }
 
@@ -907,7 +935,11 @@ private fun LlmModelDropdownSelector(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                            val badge = if (selectedModel?.supportsGpu == true) "LiteRT • GPU/CPU" else "LiteRT • CPU Only"
+                            val badge = when {
+                                selectedModel?.npuOnly == true -> "LiteRT • NPU (SM8850)"
+                                selectedModel?.supportsGpu == true -> "LiteRT • GPU/CPU"
+                                else -> "LiteRT • CPU Only"
+                            }
                             Text(badge, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.Default.ArrowDropDown, contentDescription = "Select LLM model", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -923,7 +955,11 @@ private fun LlmModelDropdownSelector(
                 ) {
                     installedModels.forEach { item ->
                         val isSelected = item.id == selectedModel?.id
-                        val badge = if (item.supportsGpu) "GPU/CPU" else "CPU Only"
+                        val badge = when {
+                            item.npuOnly -> "NPU"
+                            item.supportsGpu -> "GPU/CPU"
+                            else -> "CPU Only"
+                        }
                         DropdownMenuItem(
                             text = {
                                 Column {

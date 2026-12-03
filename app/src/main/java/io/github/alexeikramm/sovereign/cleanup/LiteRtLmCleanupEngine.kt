@@ -361,7 +361,7 @@ class LiteRtLmCleanupEngine(
                     }
                 }
 
-                val backendLabel = processor.label
+                val backendLabel = effectiveBackend.name
                 val specTag = if (speculativeDecoding && modelSpec.supportsSpeculativeDecoding) ", spec: on" else ""
                 val cacheTag = if (isSession) " [cached]" else ""
                 CleanupPass(

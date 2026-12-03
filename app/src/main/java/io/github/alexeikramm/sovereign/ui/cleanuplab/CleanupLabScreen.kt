@@ -88,7 +88,9 @@ fun CleanupLabScreen(
     val asrModels = remember {
         AsrModels.CATALOG.filter { it.isInstalled(it.directory(context.filesDir)) }
     }
-    val llmModels = remember { LiteRtLmModels.ALL.filter { it.isInstalled(context) } }
+    val llmModels = remember {
+        LiteRtLmModels.catalog(includeNpu = settings.npuModeUnlocked).filter { it.isInstalled(context) }
+    }
 
     var fixtureId by remember { mutableStateOf(fixtures.first().id) }
     var asrModelId by remember { mutableStateOf(asrModels.firstOrNull()?.id.orEmpty()) }
