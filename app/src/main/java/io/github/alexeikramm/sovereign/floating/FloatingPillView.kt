@@ -1,6 +1,11 @@
 package io.github.alexeikramm.sovereign.floating
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,6 +45,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -100,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.alexeikramm.sovereign.cleanup.EditModeState
 import io.github.alexeikramm.sovereign.data.AppThemeMode
 import io.github.alexeikramm.sovereign.data.CleaningProfile
 import io.github.alexeikramm.sovereign.theme.Motion
@@ -221,6 +228,9 @@ fun FloatingDictationOverlay(
     onWordAction: (WordAction) -> Unit,
     onWordFormSubmit: (String) -> Unit,
     onWordDismiss: () -> Unit,
+    editModeState: EditModeState = EditModeState(),
+    onUndoEdit: () -> Unit = {},
+    onExitEditMode: () -> Unit = {},
     /**
      * Whether hold-to-talk is enabled. A **provider**, not a value: the setting is changed from
      * the app's Settings screen, and the overlay is a long-lived window that does not recompose
@@ -321,6 +331,9 @@ fun FloatingDictationOverlay(
                         onWordAction = onWordAction,
                         onWordFormSubmit = onWordFormSubmit,
                         onWordDismiss = onWordDismiss,
+                        editModeState = editModeState,
+                        onUndoEdit = onUndoEdit,
+                        onExitEditMode = onExitEditMode,
                     )
                 }
             }
@@ -353,6 +366,7 @@ fun FloatingDictationOverlay(
                     onDragBy = onDragBy,
                     onDragEnd = onDragEnd,
                     onDragCancel = onDragCancel,
+                    editModeActive = editModeState.active,
                 )
             }
         }
@@ -370,6 +384,26 @@ private const val CARD_CLOSE_FADE = 0.35f
  * All four phases are one composable on purpose — see [MinimizedPillPhase]. Nothing here changes
  * the window's height, so the pill never resizes during a hold.
  */
+/**
+ * Breathing border colour for Voice Edit Mode: pulses `colorScheme.tertiary` smoothly while
+ * [active] is true, and returns [fallback] with zero animation overhead when idle.
+ */
+@Composable
+private fun editModeBorderColor(active: Boolean, fallback: Color): Color {
+    if (!active) return fallback
+    val transition = rememberInfiniteTransition(label = "edit-mode-border")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "edit-mode-border-alpha",
+    )
+    return MaterialTheme.colorScheme.tertiary.copy(alpha = pulse)
+}
+
 @Composable
 fun MinimizedPillView(
     phase: MinimizedPillPhase,
@@ -386,18 +420,20 @@ fun MinimizedPillView(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    editModeActive: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current.density
     val container = cs.surfaceContainer
-    val borderColor = cs.outlineVariant
+    val borderColor = editModeBorderColor(editModeActive, cs.outlineVariant)
+    val borderWidth = if (editModeActive) 2.dp else PillLayout.BORDER_WIDTH_DP.dp
 
     Surface(
         modifier = Modifier
             .size(width = PillLayout.WIDTH_DP.dp, height = PillLayout.HEIGHT_DP.dp)
             .clip(RoundedCornerShape(PillLayout.RADIUS_DP.dp))
             .border(
-                width = PillLayout.BORDER_WIDTH_DP.dp,
+                width = borderWidth,
                 color = borderColor,
                 shape = RoundedCornerShape(PillLayout.RADIUS_DP.dp),
             )
@@ -762,10 +798,14 @@ fun ExpandedCardView(
     onWordAction: (WordAction) -> Unit,
     onWordFormSubmit: (String) -> Unit,
     onWordDismiss: () -> Unit,
+    editModeState: EditModeState = EditModeState(),
+    onUndoEdit: () -> Unit = {},
+    onExitEditMode: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val cardFill = cs.surfaceContainer
     val cardText = cs.onSurface
+    val editBorderColor = editModeBorderColor(editModeState.active, Color.Transparent)
 
     Surface(
         modifier = Modifier
@@ -781,7 +821,18 @@ fun ExpandedCardView(
                 scaleY = sy
                 transformOrigin = TransformOrigin(cardGrowth.originX, cardGrowth.originY)
             }
-            .clip(RoundedCornerShape(CardLayout.RADIUS_DP.dp)),
+            .clip(RoundedCornerShape(CardLayout.RADIUS_DP.dp))
+            .then(
+                if (editModeState.active) {
+                    Modifier.border(
+                        width = 2.dp,
+                        color = editBorderColor,
+                        shape = RoundedCornerShape(CardLayout.RADIUS_DP.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         color = cardFill,
         contentColor = cardText,
     ) {
@@ -839,6 +890,9 @@ fun ExpandedCardView(
                     onWordAction = onWordAction,
                     onWordFormSubmit = onWordFormSubmit,
                     onWordDismiss = onWordDismiss,
+                    editModeState = editModeState,
+                    onUndoEdit = onUndoEdit,
+                    onExitEditMode = onExitEditMode,
                 )
             }
         }
@@ -871,6 +925,9 @@ private fun DictationCard(
     onWordAction: (WordAction) -> Unit,
     onWordFormSubmit: (String) -> Unit,
     onWordDismiss: () -> Unit,
+    editModeState: EditModeState = EditModeState(),
+    onUndoEdit: () -> Unit = {},
+    onExitEditMode: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     val failed = errorMessage != null
@@ -911,7 +968,11 @@ private fun DictationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f),
             ) {
-                val dotColor = if (failed) cs.error else cs.primary
+                val dotColor = when {
+                    failed -> cs.error
+                    editModeState.active -> cs.tertiary
+                    else -> cs.primary
+                }
                 Box(
                     modifier = Modifier
                         .size(CardLayout.STATUS_DOT_SIZE_DP.dp)
@@ -921,6 +982,8 @@ private fun DictationCard(
                 Spacer(modifier = Modifier.width(CardLayout.STATUS_GAP_DP.dp))
                 val statusTitle = when {
                     failed -> "Error"
+                    editModeState.busy -> "Editing…"
+                    editModeState.active -> "Edit mode"
                     isProcessing -> if (cleanupEnabled) "Polishing…" else "Finishing…"
                     uiState == FloatingUiState.RECORDING -> "Listening…"
                     displayText.isNotBlank() -> "Review"
@@ -928,9 +991,39 @@ private fun DictationCard(
                 }
                 Text(
                     text = statusTitle,
-                    color = cs.onSurfaceVariant,
+                    color = if (editModeState.active) cs.tertiary else cs.onSurfaceVariant,
                     fontSize = CardLayout.STATUS_FONT_SP.sp,
                     lineHeight = CardLayout.HEADER_HEIGHT_DP.sp,
+                )
+            }
+            if (editModeState.sticky) {
+                Surface(
+                    color = cs.tertiaryContainer,
+                    contentColor = cs.onTertiaryContainer,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .padding(end = Spacing.xs)
+                        .clip(CircleShape)
+                        .clickable(onClick = onExitEditMode),
+                ) {
+                    Text(
+                        text = "Exit edit",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            if (editModeState.canUndo) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                    contentDescription = "Undo last voice edit",
+                    tint = cs.tertiary,
+                    modifier = Modifier
+                        .padding(end = Spacing.xs)
+                        .size(CardLayout.MORE_GLYPH_SIZE_DP.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onUndoEdit),
                 )
             }
             Icon(

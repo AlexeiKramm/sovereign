@@ -1,6 +1,7 @@
 package io.github.alexeikramm.sovereign.dictation
 
 import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
+import io.github.alexeikramm.sovereign.cleanup.EditModeState
 
 /**
  * Fans the one shared [DictationSession]'s callbacks out to its consumers (D-106).
@@ -49,6 +50,10 @@ class DictationRouter(private val captureOwner: () -> SessionArbiter.Owner?) {
 
     fun onCleanupPass(pass: CleanupPassTelemetry) {
         captureTarget()?.onCleanupPass?.invoke(pass)
+    }
+
+    fun onEditModeChanged(state: EditModeState) {
+        captureTarget()?.onEditModeChanged?.invoke(state)
     }
 
     // --- Broadcast: every registered listener --------------------------------------------------
