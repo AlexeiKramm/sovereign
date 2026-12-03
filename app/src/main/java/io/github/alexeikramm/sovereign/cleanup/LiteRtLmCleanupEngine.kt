@@ -392,6 +392,10 @@ class LiteRtLmCleanupEngine(
                 }
                 val totalActiveMs = SystemClock.elapsedRealtime() - started
                 val rawText = textBuilder.toString().trim()
+                Log.i(
+                    TAG,
+                    "edit pass: user=${messages.user.length}ch reply=${rawText.length}ch activeMs=${totalActiveMs}",
+                )
                 if (rawText.isEmpty()) {
                     CleanupPass.failed(messages.user, "LiteRT-LM returned empty edit response", messages.user, activeMs = totalActiveMs)
                 } else {

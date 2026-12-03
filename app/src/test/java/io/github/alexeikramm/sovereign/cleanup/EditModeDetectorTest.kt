@@ -41,6 +41,8 @@ class EditModeDetectorTest {
 
     @Test
     fun `exit and undo commands match cleanly with optional punctuation`() {
+        assertTrue(EditModeDetector.isExitCommand("exit edit"))
+        assertTrue(EditModeDetector.isExitCommand("Exit Edit."))
         assertTrue(EditModeDetector.isExitCommand("exit edit mode"))
         assertTrue(EditModeDetector.isExitCommand("Exit Edit Mode."))
         assertFalse(EditModeDetector.isExitCommand("please exit edit mode now"))

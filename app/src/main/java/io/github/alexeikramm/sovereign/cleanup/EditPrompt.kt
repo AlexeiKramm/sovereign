@@ -16,10 +16,24 @@ object EditPrompt {
     const val EMPTY_SENTINEL = "<EMPTY>"
 
     const val SYSTEM_INSTRUCTION =
-        "You are a text editor. Apply the user's edit instruction to the text inside <text> " +
-            "tags. Output only the updated text: no greeting, notes, quotes, or tags. Preserve " +
-            "everything not mentioned by the instruction. If the instruction asks to delete all " +
-            "of the text, output exactly $EMPTY_SENTINEL."
+        "You are an interactive text editor. The user gives you existing text inside <text> tags " +
+            "and a spoken edit request inside <instruction> tags. The request may be casual or " +
+            "conversational (\"hey, change X to Y\", \"take that word out from between A and B\", " +
+            "\"delete the last sentence\"). Apply the requested edit to <text> and preserve " +
+            "everything not mentioned. Output only the updated text: no greeting, notes, quotes, " +
+            "or tags. If the request deletes all of <text>, output exactly $EMPTY_SENTINEL.\n\n" +
+            "Example 1\n" +
+            "<text>\nWe will ship the beta next Tuesday. It needs one more check.\n</text>\n" +
+            "<instruction>\nhey can you change Tuesday to Thursday\n</instruction>\n" +
+            "Output: We will ship the beta next Thursday. It needs one more check.\n\n" +
+            "Example 2\n" +
+            "<text>\nThe quick brown fox jumps over the lazy dog.\n</text>\n" +
+            "<instruction>\ntake the word brown out from between quick and fox\n</instruction>\n" +
+            "Output: The quick fox jumps over the lazy dog.\n\n" +
+            "Example 3\n" +
+            "<text>\nFirst sentence. Remove this one.\n</text>\n" +
+            "<instruction>\ndelete the last sentence\n</instruction>\n" +
+            "Output: First sentence."
 
     private val LEADING_LABEL = Regex(
         pattern = "^(updated( text)?|edited( text)?|output|result)\\s*:\\s*",

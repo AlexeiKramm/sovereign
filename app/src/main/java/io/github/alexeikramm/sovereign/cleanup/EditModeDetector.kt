@@ -36,7 +36,7 @@ object EditModeDetector {
     )
 
     private val EXIT_COMMAND = Regex(
-        pattern = "^\\s*exit\\s+edit\\s+mode[\\s.,!?;:—–]*$",
+        pattern = "^\\s*exit\\s+edit(?:\\s+mode)?[\\s.,!?;:—–]*$",
         option = RegexOption.IGNORE_CASE,
     )
 
