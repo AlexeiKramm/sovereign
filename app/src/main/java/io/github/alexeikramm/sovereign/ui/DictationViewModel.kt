@@ -300,6 +300,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         cleanupEngine = null
         _cleanupLoad.value = null
         _cleanupBusy.value = null
+        refreshProfiles()
     }
 
     private val _litertProcessor = MutableStateFlow(settings.litertProcessor)
@@ -655,10 +656,10 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isMicPermissionGranted = MutableStateFlow(hasMicPermission())
     val isMicPermissionGranted: StateFlow<Boolean> = _isMicPermissionGranted.asStateFlow()
 
-    private val _profiles = MutableStateFlow(profileStore.allProfiles())
+    private val _profiles = MutableStateFlow(profileStore.allProfiles(settings.litertModelId))
     val profiles: StateFlow<List<CleaningProfile>> = _profiles.asStateFlow()
 
-    private val _activeProfileId = MutableStateFlow(profileStore.activeProfile().id)
+    private val _activeProfileId = MutableStateFlow(profileStore.activeProfile(settings.litertModelId).id)
     val activeProfileId: StateFlow<String> = _activeProfileId.asStateFlow()
 
     private val _usageStats = MutableStateFlow(usageStatsStore.load())
@@ -677,7 +678,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
     private val _cleanupMode = MutableStateFlow(settings.cleanupMode)
     val cleanupMode: StateFlow<CleanupMode> = _cleanupMode.asStateFlow()
 
-    fun activeProfileRules(): String = profileStore.activeProfile().rules
+    fun activeProfileRules(): String = profileStore.activeProfile(settings.litertModelId).rules
 
     fun toggleCleanupEnabled() {
         val updated = !settings.cleanupEnabled
@@ -738,8 +739,9 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun refreshProfiles() {
-        _profiles.value = profileStore.allProfiles()
-        _activeProfileId.value = profileStore.activeProfile().id
+        val modelId = settings.litertModelId
+        _profiles.value = profileStore.allProfiles(modelId)
+        _activeProfileId.value = profileStore.activeProfile(modelId).id
     }
 
     fun setActiveProfile(id: String) {

@@ -12,9 +12,16 @@ class LiteRtLmNpuBackendTest {
     @Test
     fun `NPU model is hidden from default catalog and exposed only when includeNpu is true`() {
         assertFalse(LiteRtLmModels.GEMMA_4_E2B_NPU_SM8850 in LiteRtLmModels.ALL)
-        assertEquals(listOf(LiteRtLmModels.GEMMA_4_E2B), LiteRtLmModels.catalog(includeNpu = false))
         assertEquals(
-            listOf(LiteRtLmModels.GEMMA_4_E2B, LiteRtLmModels.GEMMA_4_E2B_NPU_SM8850),
+            listOf(LiteRtLmModels.GEMMA_4_E2B, LiteRtLmModels.GEMMA_4_E4B),
+            LiteRtLmModels.catalog(includeNpu = false),
+        )
+        assertEquals(
+            listOf(
+                LiteRtLmModels.GEMMA_4_E2B,
+                LiteRtLmModels.GEMMA_4_E4B,
+                LiteRtLmModels.GEMMA_4_E2B_NPU_SM8850,
+            ),
             LiteRtLmModels.catalog(includeNpu = true),
         )
     }

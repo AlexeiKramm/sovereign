@@ -212,9 +212,10 @@ class LiteRtLmCleanupEngine(
                 unit = "",
                 dictionaryEntries = vocabulary(),
                 rules = rules,
+                modelId = modelSpec.id,
             )
             sessionConversation = eng.createConversation(conversationConfig(promptData.system))
-            Log.i(TAG, "session start: preface=${promptData.system.length}ch rules=${rules.length}ch")
+            Log.i(TAG, "session start: model=${modelSpec.id} preface=${promptData.system.length}ch rules=${rules.length}ch")
         } catch (e: Throwable) {
             sessionConversation = null
             Log.w(TAG, "session start failed: ${e.message}")
@@ -295,6 +296,7 @@ class LiteRtLmCleanupEngine(
                 unit = unit,
                 dictionaryEntries = vocabulary(),
                 rules = rules,
+                modelId = modelSpec.id,
             )
             // A size-only diagnostic. The transcript itself is deliberately not logged: it is user
             // content, and it is already available in the history store for tuning.

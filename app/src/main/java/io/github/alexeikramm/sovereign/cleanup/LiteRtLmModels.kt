@@ -74,8 +74,8 @@ object LiteRtLmModels {
     )
 
     /**
-     * Inactive: Pruned in favor of Gemma4 E2B default for initial release. Kept for backwards compatibility
-     * so saved configs or transcripts naming it still resolve via [byId].
+     * Higher-capacity on-device cleanup model (~3.4 GB). Opt-in upgrade over [GEMMA_4_E2B] with
+     * substantially stronger prose rewriting, self-correction handling, and Finnish cleanup.
      */
     val GEMMA_4_E4B = LiteRtLmModelSpec(
         id = "gemma-4-e4b",
@@ -84,7 +84,7 @@ object LiteRtLmModels {
         fileName = "gemma-4-E4B-it.litertlm",
         sha256 = "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
         approximateBytes = 3_659_530_240L,
-        note = "Higher quality rewriting. Best formatting and error correction.",
+        note = "Higher quality rewriting (~3.4 GB) • Best prose flow, self-corrections, and Finnish cleanup.",
         targetHardware = "GPU / CPU",
         sampling = SamplingParams(temperature = 0.2, topK = 64, topP = 0.95, seed = 0),
     )
@@ -127,10 +127,11 @@ object LiteRtLmModels {
     )
 
     /**
-     * Active LiteRT-LM catalog (default visible models).
+     * Active LiteRT-LM catalog (default visible models). [GEMMA_4_E2B] stays first as [DEFAULT].
      */
     val ALL: List<LiteRtLmModelSpec> = listOf(
         GEMMA_4_E2B,
+        GEMMA_4_E4B,
     )
 
     /** Catalog offered in the Models tab; includes the hidden SM8850 NPU model only when unlocked. */

@@ -27,15 +27,17 @@ class ProfileStore(private val filesDir: File) {
     private val file = File(filesDir, "profiles.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
-    val builtinProfiles = listOf(
+    fun builtinProfilesFor(modelId: String? = null): List<CleaningProfile> = listOf(
         CleaningProfile(
             id = "smart_clean",
             name = "Smart Clean",
             description = "Rewrites into clean, natural written prose; removes fillers and repetition, fixes grammar and numbers, never summarizes.",
-            rules = CleanupPrompt.SMART_CLEAN_RULES,
+            rules = CleanupPrompt.smartCleanRulesFor(modelId),
             isBuiltin = true,
         ),
     )
+
+    val builtinProfiles: List<CleaningProfile> = builtinProfilesFor(null)
 
     @Synchronized
     fun load(): ProfileData {
@@ -48,16 +50,17 @@ class ProfileStore(private val filesDir: File) {
     }
 
     @Synchronized
-    fun allProfiles(): List<CleaningProfile> {
+    fun allProfiles(modelId: String? = null): List<CleaningProfile> {
         val data = load()
-        return builtinProfiles + data.customProfiles
+        return builtinProfilesFor(modelId) + data.customProfiles
     }
 
     @Synchronized
-    fun activeProfile(): CleaningProfile {
+    fun activeProfile(modelId: String? = null): CleaningProfile {
         val id = load().activeProfileId
-        if (id == "rewrite") return builtinProfiles.first { it.id == "smart_clean" }
-        return allProfiles().firstOrNull { it.id == id } ?: builtinProfiles.first()
+        val builtins = builtinProfilesFor(modelId)
+        if (id == "rewrite") return builtins.first { it.id == "smart_clean" }
+        return allProfiles(modelId).firstOrNull { it.id == id } ?: builtins.first()
     }
 
     @Synchronized

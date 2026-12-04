@@ -39,9 +39,10 @@ class LiteRtLmModelsTest {
     }
 
     @Test
-    fun `catalog lists the E2B default as the sole offered cleanup model`() {
+    fun `catalog lists E2B as default and E4B as opt-in upgrade`() {
         val ids = LiteRtLmModels.ALL.map { it.id }
-        assertEquals(listOf("gemma-4-e2b"), ids)
+        assertEquals(listOf("gemma-4-e2b", "gemma-4-e4b"), ids)
+        assertEquals(LiteRtLmModels.GEMMA_4_E2B, LiteRtLmModels.DEFAULT)
     }
 
     @Test
