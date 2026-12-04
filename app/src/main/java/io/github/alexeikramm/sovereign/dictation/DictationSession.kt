@@ -9,8 +9,6 @@ import io.github.alexeikramm.sovereign.audio.WavRecorder
 import io.github.alexeikramm.sovereign.cleanup.CleanupEngine
 import io.github.alexeikramm.sovereign.cleanup.CleanupPass
 import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
-import io.github.alexeikramm.sovereign.cleanup.CleanupPrompt
-import io.github.alexeikramm.sovereign.cleanup.EditModeState
 import io.github.alexeikramm.sovereign.cleanup.LiteRtLmCleanupEngine
 import io.github.alexeikramm.sovereign.data.AppSettings
 import io.github.alexeikramm.sovereign.data.AsrRevisionStore
@@ -63,10 +61,6 @@ class DictationSession(
     private val onAudioLevel: (Float) -> Unit = {},
     /** Fires whenever either engine's loaded state changes, so the pill can re-render its warmth. */
     private val onModelResidencyChanged: (asrLoaded: Boolean, cleanupLoaded: Boolean) -> Unit = { _, _ -> },
-    /** Fires whenever Voice Edit Mode state changes (breathing border, sticky mode, undo availability). */
-    private val onEditModeChanged: (EditModeState) -> Unit = {},
-    /** Fires with a short user-facing status when an edit fails or makes no change. */
-    private val onEditStatus: (String) -> Unit = {},
 ) {
 
     private val appContext = context.applicationContext
@@ -147,17 +141,6 @@ class DictationSession(
             onCleanupPass(pass)
         },
         cleanupSessionStartGraceMs = CLEANUP_WARMUP_GRACE_MS,
-        onEditModeChanged = { state ->
-            Log.i(
-                TAG,
-                "edit mode state: active=${state.active} sticky=${state.sticky} busy=${state.busy} canUndo=${state.canUndo}",
-            )
-            onEditModeChanged(state)
-        },
-        onEditStatus = { message ->
-            Log.i(TAG, "edit status: $message")
-            onEditStatus(message)
-        },
     )
 
     init {
@@ -172,14 +155,6 @@ class DictationSession(
     // --- State the adapters read ---------------------------------------------------------------
 
     val isRecording: Boolean get() = recorder.isRecording
-
-    val editModeState: EditModeState get() = pipeline.editModeState
-
-    val hasAppliedEdit: Boolean get() = pipeline.hasAppliedEdit
-
-    fun undoLastEdit() = pipeline.undoLastEdit()
-
-    fun exitEditMode() = pipeline.exitEditMode()
 
     /** Elapsed audio so far, derived from the captured bytes; the silence monitor reads it. */
     val capturedSeconds: Double get() = recorder.capturedSeconds
@@ -571,10 +546,6 @@ class DictationSession(
             unit: String,
             rules: String,
         ): CleanupPass = engineForUtterance().clean(unit, rules)
-
-        override suspend fun runStandalone(
-            messages: CleanupPrompt.Messages,
-        ): CleanupPass = engineForUtterance().runStandalone(messages)
 
         override fun unload() {
             cleanupEngine?.unload()

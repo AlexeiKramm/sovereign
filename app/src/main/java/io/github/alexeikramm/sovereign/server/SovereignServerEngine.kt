@@ -97,12 +97,6 @@ class SovereignServerEngine(
             commitSeq += 1
             emit(MessageType.COMMIT_TEXT, CommitTextPayload(sid, commitSeq, snapshot, perf))
         }
-
-        override fun onEditModeChanged(active: Boolean) {
-            val sid = activeSessionId() ?: return
-            if (lastPipelineState == PipelineState.IDLE || lastPipelineState == PipelineState.ERROR) return
-            emit(MessageType.STATE_CHANGED, StateChangedPayload(sid, lastPipelineState, editMode = active))
-        }
     }
 
     /** Handle one decoded inbound message. */
@@ -341,10 +335,7 @@ class SovereignServerEngine(
 
     private fun activeSessionId(): String? = if (stopping) null else sessionId
 
-    private var lastPipelineState: PipelineState = PipelineState.IDLE
-
     private fun emitState(state: PipelineState) {
-        lastPipelineState = state
         val sid = sessionId ?: return
         emit(MessageType.STATE_CHANGED, StateChangedPayload(sid, state))
     }

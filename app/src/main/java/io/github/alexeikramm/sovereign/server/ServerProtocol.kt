@@ -281,12 +281,7 @@ data class SessionReleasedPayload(val sessionId: String, val reason: ReleaseReas
 enum class ReleaseReason { STOPPED, CANCELLED, TAKEOVER, TIMEOUT, ERROR }
 
 @Serializable
-data class StateChangedPayload(
-    val sessionId: String,
-    val state: PipelineState,
-    /** Voice Edit Mode active cue for the desktop pill/border; omitted when unset (v1 compat). */
-    val editMode: Boolean? = null,
-) : MessagePayload
+data class StateChangedPayload(val sessionId: String, val state: PipelineState) : MessagePayload
 
 /**
  * Unsolicited pipeline availability (PROTOCOL.md §6, v1.1 addendum). Sent after `WELCOME` and on every

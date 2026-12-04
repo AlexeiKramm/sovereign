@@ -34,12 +34,6 @@
         <uses-native-library
             android:name="libGLES_mali.so"
             android:required="false" />
-        <uses-native-library
-            android:name="libcdsprpc.so"
-            android:required="false" />
-        <uses-native-library
-            android:name="libvndksupport.so"
-            android:required="false" />
 
         <!-- Shares the benchmark CSV via the system share sheet; scoped to this app's files dir. -->
         <provider

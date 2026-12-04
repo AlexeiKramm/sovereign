@@ -67,24 +67,7 @@ class LiteRtLmCleanupEngine(
          */
         const val CONTEXT_TOKENS = 4096
         private const val TAG = "LiteRtLmCleanup"
-
-        /**
-         * Pure backend selection rule shared by engine load, [isServing], and unit tests:
-         * NPU-only models always run on [EffectiveBackend.NPU] regardless of Settings; regular
-         * models follow the Settings GPU/CPU preference (falling back to CPU when unsupported).
-         */
-        fun resolveBackend(
-            modelSpec: LiteRtLmModelSpec,
-            processor: io.github.alexeikramm.sovereign.data.LiteRtProcessor,
-        ): EffectiveBackend = when {
-            modelSpec.npuOnly -> EffectiveBackend.NPU
-            !modelSpec.supportsGpu -> EffectiveBackend.CPU
-            processor == io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU -> EffectiveBackend.CPU
-            else -> EffectiveBackend.GPU
-        }
     }
-
-    enum class EffectiveBackend { NPU, GPU, CPU }
 
     @Volatile
     private var engine: Engine? = null
@@ -103,28 +86,19 @@ class LiteRtLmCleanupEngine(
 
     fun uses(other: LiteRtLmModelSpec): Boolean = other.id == modelSpec.id
 
-    val effectiveBackend: EffectiveBackend = resolveBackend(modelSpec, processor)
-
     val effectiveProcessor: io.github.alexeikramm.sovereign.data.LiteRtProcessor =
         if (!modelSpec.supportsGpu) io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU else processor
 
-    private val effectiveSpeculative: Boolean =
-        speculativeDecoding && modelSpec.supportsSpeculativeDecoding
-
-    /** NPU AOT-compiled models have a fixed baked 4K KV-cache that cannot be enlarged at runtime. */
-    private val effectiveContextTokens: Int =
-        if (modelSpec.npuOnly) CONTEXT_TOKENS else contextWindowTokens
-
     override fun isServing(settings: io.github.alexeikramm.sovereign.data.AppSettings): Boolean {
-        val expectedBackend = resolveBackend(settings.litertModel, settings.litertProcessor)
-        val expectedSpeculative =
-            settings.litertSpeculativeDecoding && settings.litertModel.supportsSpeculativeDecoding
-        val expectedContext =
-            if (settings.litertModel.npuOnly) CONTEXT_TOKENS else settings.litertContextTokens
+        val expectedProcessor = if (!modelSpec.supportsGpu) {
+            io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU
+        } else {
+            settings.litertProcessor
+        }
         return uses(settings.litertModel) &&
-            effectiveBackend == expectedBackend &&
-            effectiveSpeculative == expectedSpeculative &&
-            effectiveContextTokens == expectedContext
+            effectiveProcessor == expectedProcessor &&
+            speculativeDecoding == settings.litertSpeculativeDecoding &&
+            contextWindowTokens == settings.litertContextTokens
     }
 
     private suspend fun ensureLoaded(): Result<Engine> = withContext(Dispatchers.IO) {
@@ -134,46 +108,38 @@ class LiteRtLmCleanupEngine(
 
             val modelFile = LiteRtLmModelStore.getModelFile(context, modelSpec)
             if (!modelFile.exists()) {
-                val hint = if (modelSpec.sideloadOnly) {
-                    "push ${modelSpec.fileName} via ADB to ${modelFile.parent}"
-                } else {
-                    "download it in Models"
-                }
-                throw IllegalStateException("${modelSpec.label} is not on the device — $hint")
+                throw IllegalStateException("${modelSpec.label} is not on the device — download it in Models")
             }
 
             val started = SystemClock.elapsedRealtime()
-            val (backend, activeBackendLabel) = when (effectiveBackend) {
-                EffectiveBackend.NPU -> {
-                    val nativeLibDir = context.applicationInfo.nativeLibraryDir
-                    Log.i(TAG, "Initializing Qualcomm NPU backend: model=${modelSpec.fileName} nativeLibDir=$nativeLibDir")
-                    Backend.NPU(nativeLibraryDir = nativeLibDir) to "NPU"
-                }
-                EffectiveBackend.GPU -> {
-                    try {
-                        Backend.GPU() to "GPU"
-                    } catch (e: Throwable) {
-                        Log.w(TAG, "GPU backend init failed (${e.message}), falling back to CPU")
-                        Backend.CPU() to "CPU(fallback)"
+            val backend: Backend = when (processor) {
+                io.github.alexeikramm.sovereign.data.LiteRtProcessor.GPU -> {
+                    if (!modelSpec.supportsGpu) {
+                        Backend.CPU()
+                    } else {
+                        try {
+                            Backend.GPU()
+                        } catch (e: Throwable) {
+                            Backend.CPU()
+                        }
                     }
                 }
-                EffectiveBackend.CPU -> Backend.CPU() to "CPU"
+                io.github.alexeikramm.sovereign.data.LiteRtProcessor.CPU -> Backend.CPU()
             }
 
-            @Suppress("DEPRECATION")
+            val effectiveSpeculative = speculativeDecoding && modelSpec.supportsSpeculativeDecoding
             ExperimentalFlags.enableSpeculativeDecoding = effectiveSpeculative
             ExperimentalFlags.enableBenchmark = true
 
             val config = EngineConfig(
                 modelPath = modelFile.absolutePath,
                 backend = backend,
-                cacheDir = context.cacheDir.path,
                 // Pin the KV-cache size rather than accepting the runtime's prompt-derived default,
                 // so the rebuild trigger has a known denominator. Logged below once the
                 // engine is up, because the *effective* ceiling is not queryable and the shipped
                 // Gemma 4 E2B bundle has been reported to ignore this and hold only ~2048
                 // (LiteRT-LM issue #3444). The log tells us what this device/bundle really serves.
-                maxNumTokens = effectiveContextTokens,
+                maxNumTokens = contextWindowTokens,
             )
             val created = Engine(config)
             try {
@@ -187,11 +153,7 @@ class LiteRtLmCleanupEngine(
             }
             engine = created
             lastLoadMs = SystemClock.elapsedRealtime() - started
-            Log.i(
-                TAG,
-                "Cleanup engine ready: ${modelSpec.label} · backend=$activeBackendLabel · " +
-                    "maxNumTokens=$effectiveContextTokens · load=${lastLoadMs}ms",
-            )
+            Log.i(TAG, "Cleanup engine ready: ${modelSpec.label} · maxNumTokens=$contextWindowTokens · load=${lastLoadMs}ms")
             created
         }
     }
@@ -255,7 +217,7 @@ class LiteRtLmCleanupEngine(
         get() = sessionConversation?.getTokenCount() ?: 0
 
     /** The KV-cache size this engine loaded with — the rebuild trigger's denominator. */
-    override val contextTokens: Int get() = effectiveContextTokens
+    override val contextTokens: Int get() = contextWindowTokens
 
     /** Reports and logs a rebuild: the figures are the only ground truth for the effective ceiling. */
     override fun onConversationRebuilt(usedTokens: Int, capTokens: Int) {
@@ -315,11 +277,28 @@ class LiteRtLmCleanupEngine(
 
             val started = SystemClock.elapsedRealtime()
             try {
-                val reply = collectReply(conversation, messageToSend, started)
-                val ttftMs = reply.ttftMs
-                val generatedTokens = reply.generatedTokens
+                var ttftMs = 0.0
+                var firstToken = true
+                val textBuilder = StringBuilder()
+                var generatedTokens = 0L
+
+                val messageFlow = conversation.sendMessageAsync(messageToSend)
+                messageFlow.collect { msg ->
+                    val textContent = msg.contents.contents
+                        .filterIsInstance<Content.Text>()
+                        .joinToString("") { it.text }
+                    if (textContent.isNotEmpty()) {
+                        if (firstToken) {
+                            ttftMs = (SystemClock.elapsedRealtime() - started).toDouble()
+                            firstToken = false
+                        }
+                        textBuilder.append(textContent)
+                        generatedTokens++
+                    }
+                }
+
                 var totalDecodeTimeMs = (SystemClock.elapsedRealtime() - started).toDouble()
-                val rawText = reply.text
+                val rawText = textBuilder.toString()
                 val cleaned = CleanupPrompt.parse(rawText)
 
                 val totalActiveMs = SystemClock.elapsedRealtime() - started
@@ -363,7 +342,7 @@ class LiteRtLmCleanupEngine(
                     }
                 }
 
-                val backendLabel = effectiveBackend.name
+                val backendLabel = processor.label
                 val specTag = if (speculativeDecoding && modelSpec.supportsSpeculativeDecoding) ", spec: on" else ""
                 val cacheTag = if (isSession) " [cached]" else ""
                 CleanupPass(
@@ -391,89 +370,6 @@ class LiteRtLmCleanupEngine(
                 }
             }
         }
-    }
-
-    override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass = lock.withLock {
-        val eng = ensureLoaded().getOrElse { error ->
-            Log.w(TAG, "edit pass aborted: engine load failed: ${error.message}")
-            return@withLock CleanupPass.failed(
-                messages.user,
-                "LiteRT-LM load failed: ${error.message}",
-            )
-        }
-        Log.i(TAG, "edit pass start: system=${messages.system.length}ch user=${messages.user.length}ch")
-        withContext(Dispatchers.IO) {
-            val conversation = eng.createConversation(conversationConfig(messages.system))
-            val started = SystemClock.elapsedRealtime()
-            try {
-                val reply = collectReply(conversation, messages.user, started)
-                val totalActiveMs = SystemClock.elapsedRealtime() - started
-                val rawText = reply.text.trim()
-                Log.i(
-                    TAG,
-                    "edit pass done: user=${messages.user.length}ch reply=${rawText.length}ch activeMs=${totalActiveMs}",
-                )
-                if (rawText.isEmpty()) {
-                    Log.w(TAG, "edit pass failed: empty response")
-                    CleanupPass.failed(messages.user, "LiteRT-LM returned empty edit response", messages.user, activeMs = totalActiveMs)
-                } else {
-                    CleanupPass(
-                        unit = messages.user,
-                        text = rawText,
-                        cleaned = true,
-                        note = "standalone edit on LiteRT-LM",
-                        promptSent = messages.user,
-                        activeMs = totalActiveMs,
-                    )
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "edit pass exception: ${e::class.java.simpleName}: ${e.message}")
-                CleanupPass.failed(
-                    messages.user,
-                    "LiteRT-LM edit error: ${e.message}",
-                    messages.user,
-                    activeMs = SystemClock.elapsedRealtime() - started,
-                )
-            } finally {
-                runCatching { conversation.close() }
-            }
-        }
-    }
-
-    private data class CollectedReply(
-        val text: String,
-        val ttftMs: Double,
-        val generatedTokens: Long,
-    )
-
-    private suspend fun collectReply(
-        conversation: Conversation,
-        userMessage: String,
-        startedAtMs: Long,
-    ): CollectedReply {
-        var ttftMs = 0.0
-        var firstToken = true
-        val textBuilder = StringBuilder()
-        var generatedTokens = 0L
-
-        conversation.sendMessageAsync(userMessage).collect { msg ->
-            val textContent = msg.contents.contents
-                .filterIsInstance<Content.Text>()
-                .joinToString("") { it.text }
-            if (textContent.isNotEmpty()) {
-                if (firstToken) {
-                    ttftMs = (SystemClock.elapsedRealtime() - startedAtMs).toDouble()
-                    firstToken = false
-                }
-                textBuilder.append(textContent)
-                generatedTokens++
-            }
-        }
-        return CollectedReply(
-            text = textBuilder.toString(),
-            ttftMs = ttftMs,
-            generatedTokens = generatedTokens,
-        )
     }
 
     override fun unload() {

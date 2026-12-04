@@ -1,7 +1,6 @@
 package io.github.alexeikramm.sovereign.dictation
 
 import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
-import io.github.alexeikramm.sovereign.cleanup.EditModeState
 
 /**
  * One consumer's callbacks from the shared [DictationSession] (D-106). The pill and the desktop
@@ -19,6 +18,4 @@ class DictationListener(
     /** Raw mic RMS per frame, `[0, 1]`; the pill maps it to its level meter. */
     val onAudioLevel: (Float) -> Unit = {},
     val onModelResidencyChanged: (asrLoaded: Boolean, cleanupLoaded: Boolean) -> Unit = { _, _ -> },
-    val onEditModeChanged: (EditModeState) -> Unit = {},
-    val onEditStatus: (String) -> Unit = {},
 )

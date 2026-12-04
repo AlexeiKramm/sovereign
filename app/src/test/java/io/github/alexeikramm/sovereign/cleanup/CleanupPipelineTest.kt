@@ -69,9 +69,6 @@ class CleanupPipelineTest {
             )
         }
 
-        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-            CleanupPass.failed(messages.user, "unused")
-
         override fun unload() {}
     }
 
@@ -298,10 +295,7 @@ class CleanupPipelineTest {
                 rules: String,
             ): CleanupPass = CleanupPass.failed(unit, "unused")
 
-            override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-            CleanupPass.failed(messages.user, "unused")
-
-        override fun unload() {}
+            override fun unload() {}
             // Explicit zeros: this engine has no cache model, so the policy must never fire. (The
             // members are abstract now — a wrapper can no longer inherit a silent 0.)
             override val tokenCount: Int get() = 0
@@ -400,10 +394,7 @@ class CleanupPipelineTest {
                 withContext(NonCancellable) { gate.await() }
                 return CleanupPass.failed(unit, "gated")
             }
-            override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-            CleanupPass.failed(messages.user, "unused")
-
-        override fun unload() {}
+            override fun unload() {}
         }
         val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val scope = CoroutineScope(SupervisorJob() + dispatcher)

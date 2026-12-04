@@ -138,9 +138,6 @@ class DictationPipelineTest {
             )
         }
 
-        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-            CleanupPass.failed(messages.user, "unused")
-
         override fun unload() {}
     }
 
@@ -163,9 +160,6 @@ class DictationPipelineTest {
         override suspend fun load(): Result<Unit> = Result.success(Unit)
         override fun startSession(rules: String) {}
         override fun closeSession() {}
-        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-            CleanupPass.failed(messages.user, "unused")
-
         override fun unload() {}
 
         override suspend fun clean(
@@ -610,9 +604,6 @@ class DictationPipelineTest {
         override suspend fun load(): Result<Unit> = Result.success(Unit)
         override fun startSession(rules: String) {}
         override fun closeSession() {}
-        override suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass =
-            CleanupPass.failed(messages.user, "unused")
-
         override fun unload() {}
 
         override suspend fun clean(unit: String, rules: String): CleanupPass {

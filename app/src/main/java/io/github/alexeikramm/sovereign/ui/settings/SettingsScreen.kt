@@ -3,15 +3,12 @@ package io.github.alexeikramm.sovereign.ui.settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.SystemClock
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -1211,32 +1208,12 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        var versionTapCount by remember { mutableStateOf(0) }
-                        var lastVersionTapMs by remember { mutableStateOf(0L) }
                         SovereignLogoBadge()
                         Text(
                             text = "Sovereign v${buildVersion(context)}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                val now = SystemClock.elapsedRealtime()
-                                versionTapCount = if (now - lastVersionTapMs <= 1_500L) versionTapCount + 1 else 1
-                                lastVersionTapMs = now
-                                if (versionTapCount >= 5) {
-                                    versionTapCount = 0
-                                    val unlocked = viewModel.toggleNpuModeUnlocked()
-                                    val msg = if (unlocked) {
-                                        "NPU mode unlocked (check Models tab)"
-                                    } else {
-                                        "NPU mode hidden"
-                                    }
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }
-                            },
                         )
                     }
 

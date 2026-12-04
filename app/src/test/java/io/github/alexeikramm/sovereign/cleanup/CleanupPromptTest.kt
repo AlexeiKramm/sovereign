@@ -169,12 +169,12 @@ class CleanupPromptTest {
     fun `build selects model-matched safety core and Smart Clean rules for E2B vs E4B`() {
         val e2b = CleanupPrompt.build("hello", modelId = LiteRtLmModels.GEMMA_4_E2B.id)
         val e4b = CleanupPrompt.build("hello", modelId = LiteRtLmModels.GEMMA_4_E4B.id)
-        val npu = CleanupPrompt.build("hello", modelId = LiteRtLmModels.GEMMA_4_E2B_NPU_SM8850.id)
+        val fallback = CleanupPrompt.build("hello", modelId = null)
 
         assertTrue(e2b.system.startsWith(CleanupPrompt.SAFETY_CORE_E2B))
         assertTrue(e2b.system.contains(CleanupPrompt.SMART_CLEAN_RULES_E2B))
-        assertTrue(npu.system.startsWith(CleanupPrompt.SAFETY_CORE_E2B))
-        assertTrue(npu.system.contains(CleanupPrompt.SMART_CLEAN_RULES_E2B))
+        assertTrue(fallback.system.startsWith(CleanupPrompt.SAFETY_CORE_E2B))
+        assertTrue(fallback.system.contains(CleanupPrompt.SMART_CLEAN_RULES_E2B))
 
         assertTrue(e4b.system.startsWith(CleanupPrompt.SAFETY_CORE_E4B))
         assertTrue(e4b.system.contains(CleanupPrompt.SMART_CLEAN_RULES_E4B))

@@ -98,7 +98,7 @@ fun ModelsScreen(
     val cleanupLoadNote by viewModel.cleanupLoad.collectAsStateWithLifecycle()
     val cleanupBusy by viewModel.cleanupBusy.collectAsStateWithLifecycle()
 
-    val litertCatalog by viewModel.litertCatalog.collectAsStateWithLifecycle()
+    val litertCatalog = viewModel.litertCatalog
     val selectedLitertModel by viewModel.selectedLitertModel.collectAsStateWithLifecycle()
     val litertInstalled by viewModel.litertInstalled.collectAsStateWithLifecycle()
     val litertDownloads by viewModel.litertDownloads.collectAsStateWithLifecycle()
@@ -659,13 +659,7 @@ fun ModelsScreen(
                 cleanupBusy = if (isSelected) cleanupBusy else null,
                 cleanupLoadNote = if (isSelected) cleanupLoadNote else null,
                 onSelect = { viewModel.selectLitertModel(model) },
-                onDownload = {
-                    if (model.sideloadOnly) {
-                        viewModel.refreshLitertInstalled()
-                    } else {
-                        pendingLitertDownload = model
-                    }
-                },
+                onDownload = { pendingLitertDownload = model },
                 onCancelDownload = { viewModel.cancelModelDownload() },
                 onAllowMobileData = { viewModel.allowDownloadOverMobileData() },
                 onDelete = { pendingLitertDelete = model },
@@ -1085,20 +1079,12 @@ private fun LitertTierCard(
     onOpenInfo: (String) -> Unit,
 ) {
     val isGemma4 = model.id == LiteRtLmModels.GEMMA_4_E2B.id
-    val isGemma4Npu = model.id == LiteRtLmModels.GEMMA_4_E2B_NPU_SM8850.id
-    val title = when {
-        isGemma4 -> "Good Polish"
-        isGemma4Npu -> "Good Polish (NPU)"
-        else -> model.label
-    }
-    val badgeText = when {
-        isGemma4 -> "Recommended"
-        isGemma4Npu -> "SM8850 NPU"
-        else -> null
-    }
-    val description = when {
-        isGemma4 -> "High precision punctuation, capitalization, and filler removal. Fast GPU generation · High RAM requirement."
-        else -> model.note
+    val title = if (isGemma4) "Good Polish" else model.label
+    val badgeText = if (isGemma4) "Recommended" else null
+    val description = if (isGemma4) {
+        "High precision punctuation, capitalization, and filler removal. Fast GPU generation · High RAM requirement."
+    } else {
+        model.note
     }
 
     Card(
@@ -1239,42 +1225,34 @@ private fun LitertTierCard(
                     onAllowMobileData = onAllowMobileData,
                 )
             } else if (!isInstalled) {
-                if (model.sideloadOnly) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "Not sideloaded · push ${model.fileName} via ADB (tap to rescan)",
+                        text = "Not downloaded (~${model.approximateBytes / 1_000_000} MB)",
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Not downloaded (~${model.approximateBytes / 1_000_000} MB)",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
 
-                        Button(
-                            onClick = onDownload,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.CloudDownload,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Download",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                    Button(
+                        onClick = onDownload,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Download",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             } else if (isSelected) {

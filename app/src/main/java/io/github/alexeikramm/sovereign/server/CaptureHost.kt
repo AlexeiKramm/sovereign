@@ -21,9 +21,6 @@ interface CaptureListener {
      * snapshot (seam healing), so the receiver replaces — the engine never appends.
      */
     fun onCommit(snapshot: String, perf: CommitPerf)
-
-    /** Voice Edit Mode breathing-border cue toggled during an active capture. */
-    fun onEditModeChanged(active: Boolean) {}
 }
 
 /** Outcome of [CaptureHost.begin]. */

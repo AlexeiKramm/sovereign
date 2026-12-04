@@ -11,9 +11,6 @@ import io.github.alexeikramm.sovereign.cleanup.CleanupPass
 import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
 import io.github.alexeikramm.sovereign.cleanup.CleanupPipeline
 import io.github.alexeikramm.sovereign.cleanup.ConversationRebuildPolicy
-import io.github.alexeikramm.sovereign.cleanup.EditModeDetector
-import io.github.alexeikramm.sovereign.cleanup.EditModeState
-import io.github.alexeikramm.sovereign.cleanup.EditTrigger
 import io.github.alexeikramm.sovereign.data.CleanupMode
 import io.github.alexeikramm.sovereign.data.DictionaryEntry
 import io.github.alexeikramm.sovereign.engine.MonotonicClock
@@ -92,10 +89,6 @@ class DictationPipeline(
      * offline replay harnesses leave it at 0 (see `CleanupPipeline`).
      */
     private val cleanupSessionStartGraceMs: Long = 0L,
-    /** Called on [mainDispatcher] whenever Voice Edit Mode state changes. */
-    private val onEditModeChanged: (EditModeState) -> Unit = {},
-    /** Called on [mainDispatcher] with a short status note when an edit fails or makes no change. */
-    private val onEditStatus: (String) -> Unit = {},
 ) {
 
     private val raw = StringBuilder()
@@ -106,25 +99,6 @@ class DictationPipeline(
 
     @Volatile
     private var activeReplacer: DictionaryReplacer.Compiled = DictionaryReplacer.Compiled.EMPTY
-
-    /**
-     * True once a Voice Edit Mode edit has been applied to this utterance. Suppresses `raw`
-     * fallbacks (so deleting everything delivers `""` instead of resurrecting deleted text) and
-     * signals callers to disable raw-based reprocessing.
-     */
-    @Volatile
-    var hasAppliedEdit: Boolean = false
-        private set
-
-    private val editStateLock = Any()
-    private var stickyEditMode: Boolean = false
-    private var partialEditTrigger: Boolean = false
-    private var editBusy: Boolean = false
-    private var canUndoEdit: Boolean = false
-
-    @Volatile
-    var editModeState: EditModeState = EditModeState()
-        private set
 
     private val textLock = Any()
     private val pendingClean = ArrayDeque<String>()
@@ -164,17 +138,6 @@ class DictationPipeline(
         onCommitted = { commit -> onCleanupCommit(commit) },
         onPass = onCleanupPass,
         sessionStartGraceMs = cleanupSessionStartGraceMs,
-        onEditBusyChanged = { busy ->
-            synchronized(editStateLock) { editBusy = busy }
-            publishEditModeState()
-        },
-        onUndoStackChanged = { canUndo ->
-            synchronized(editStateLock) { canUndoEdit = canUndo }
-            publishEditModeState()
-        },
-        onEditStatus = { message ->
-            scope.launch(mainDispatcher) { onEditStatus(message) }
-        },
     )
 
     /** The settled text — what cleanup has produced, or the raw words when cleanup is off. */
@@ -194,9 +157,8 @@ class DictationPipeline(
     /** True when this utterance is routing through cleanup. */
     val isCleanupEngaged: Boolean get() = cleanupEngaged
 
-    /** The text to deliver: the settled text, or the raw words if nothing settled (unless edited). */
-    val deliveryText: String
-        get() = if (hasAppliedEdit) committed.toString() else committed.toString().ifBlank { raw.toString() }
+    /** The text to deliver: the settled text, or the raw words if nothing settled. */
+    val deliveryText: String get() = committed.toString().ifBlank { raw.toString() }
 
     val totalActiveAsrMs: Long get() = session.totalActiveAsrMs
     val totalActiveLlmMs: Long get() = if (activeCleanupMode == CleanupMode.PER_UTTERANCE) utteranceLlmMs else cleanup.totalActiveLlmMs
@@ -213,8 +175,6 @@ class DictationPipeline(
             committed.clear()
             clearProvisional()
             utteranceLlmMs = 0L
-            hasAppliedEdit = false
-            resetEditModeState()
         }
         cleanupEngaged = cleanupEnabled
         activeCleanupMode = if (cleanupEnabled) cleanupMode() else CleanupMode.PER_SEGMENT
@@ -315,7 +275,7 @@ class DictationPipeline(
             }
         } else {
             withContext(mainDispatcher) {
-                if (!hasAppliedEdit && committed.isBlank() && totalUtterance.isNotBlank()) {
+                if (committed.isBlank() && totalUtterance.isNotBlank()) {
                     committed.clear()
                     committed.append(activeReplacer.apply(totalUtterance))
                 }
@@ -332,11 +292,6 @@ class DictationPipeline(
                 committed.append(normalized)
             }
             clearProvisional()
-            synchronized(editStateLock) {
-                stickyEditMode = false
-                partialEditTrigger = false
-            }
-            publishEditModeState()
             emit()
             if (activeCleanupMode == CleanupMode.PER_UTTERANCE) {
                 onUnitCommitted(committed.toString())
@@ -385,60 +340,7 @@ class DictationPipeline(
         committed.clear()
         cleanupEngaged = false
         utteranceLlmMs = 0L
-        hasAppliedEdit = false
         clearProvisional()
-        resetEditModeState()
-    }
-
-    /**
-     * Restores the pre-edit snapshot deterministically (no LLM). While recording is active, runs
-     * through the serial cleanup worker; after `finish()` (e.g. tapping Undo in the Review card),
-     * pops the saved snapshot directly on [mainDispatcher].
-     */
-    fun undoLastEdit() {
-        if (!cleanupEngaged || activeCleanupMode != CleanupMode.PER_SEGMENT) return
-        if (cleanup.submitUndo()) return
-        val restored = cleanup.popUndoSnapshotAfterDrain() ?: return
-        scope.launch(mainDispatcher) {
-            committed.setLength(0)
-            committed.append(restored)
-            emit()
-            onUnitCommitted(committed.toString())
-        }
-    }
-
-    /** Leaves sticky Voice Edit Mode (e.g. when the user taps the Edit Mode badge). */
-    fun exitEditMode() {
-        synchronized(editStateLock) {
-            stickyEditMode = false
-            partialEditTrigger = false
-        }
-        publishEditModeState()
-    }
-
-    private fun resetEditModeState() {
-        synchronized(editStateLock) {
-            stickyEditMode = false
-            partialEditTrigger = false
-            editBusy = false
-            canUndoEdit = false
-        }
-        publishEditModeState()
-    }
-
-    private fun publishEditModeState() {
-        val snapshot = synchronized(editStateLock) {
-            EditModeState(
-                active = stickyEditMode || partialEditTrigger || editBusy,
-                sticky = stickyEditMode,
-                busy = editBusy,
-                canUndo = canUndoEdit,
-            )
-        }
-        if (snapshot != editModeState) {
-            editModeState = snapshot
-            scope.launch(mainDispatcher) { onEditModeChanged(snapshot) }
-        }
     }
 
     private fun updateProvisionalLocked(): String {
@@ -473,17 +375,10 @@ class DictationPipeline(
         onUnitCommitted(committed.toString())
     }
 
-    /** Runs on the ASR worker: route Voice Edit Mode commands or accumulate raw and clean. */
+    /** Runs on the ASR worker: accumulate raw, then route the unit to cleanup or straight to text. */
     private fun onUnit(unit: String) {
         if (unit.isBlank()) return
         onUnitCut(unit)
-
-        // Voice Edit Mode is PER_SEGMENT only (PER_UTTERANCE has no committed text to edit).
-        // Edit-routed units never enter `raw` so command words never pollute History or reprocess.
-        if (activeCleanupMode == CleanupMode.PER_SEGMENT && handleEditModeUnit(unit)) {
-            return
-        }
-
         synchronized(raw) {
             if (raw.isNotEmpty() && !raw.endsWith(" ")) raw.append(" ")
             raw.append(unit)
@@ -515,75 +410,9 @@ class DictationPipeline(
         }
     }
 
-    /**
-     * Checks whether [unit] is a Voice Edit Mode trigger or command. Returns true when consumed so
-     * the caller skips appending it to `raw` and skips normal prose submission.
-     */
-    private fun handleEditModeUnit(unit: String): Boolean {
-        val inSticky = synchronized(editStateLock) { stickyEditMode }
-        if (inSticky) {
-            clearLiveProvisionalAndTrigger()
-            when {
-                EditModeDetector.isExitCommand(unit) -> {
-                    synchronized(editStateLock) { stickyEditMode = false }
-                    publishEditModeState()
-                }
-                EditModeDetector.isUndoCommand(unit) -> {
-                    if (cleanupEngaged) cleanup.submitUndo()
-                    publishEditModeState()
-                }
-                else -> {
-                    if (cleanupEngaged) {
-                        cleanup.submitEdit(unit.trim())
-                    } else {
-                        scope.launch(mainDispatcher) { onEditStatus("Edit requires LLM cleanup") }
-                    }
-                    publishEditModeState()
-                }
-            }
-            return true
-        }
-
-        return when (val trigger = EditModeDetector.detectTrigger(unit)) {
-            EditTrigger.None -> false
-            EditTrigger.EnterSticky -> {
-                clearLiveProvisionalAndTrigger()
-                synchronized(editStateLock) { stickyEditMode = true }
-                publishEditModeState()
-                true
-            }
-            is EditTrigger.OneShot -> {
-                clearLiveProvisionalAndTrigger()
-                if (EditModeDetector.isUndoCommand(trigger.instruction)) {
-                    if (cleanupEngaged) cleanup.submitUndo()
-                } else if (cleanupEngaged) {
-                    cleanup.submitEdit(trigger.instruction)
-                } else {
-                    scope.launch(mainDispatcher) { onEditStatus("Edit requires LLM cleanup") }
-                }
-                publishEditModeState()
-                true
-            }
-        }
-    }
-
-    private fun clearLiveProvisionalAndTrigger() {
-        synchronized(textLock) {
-            liveProvisional = ""
-            updateProvisionalLocked()
-        }
-        synchronized(editStateLock) { partialEditTrigger = false }
-        scope.launch(mainDispatcher) { emit() }
-    }
-
     /** Runs on the ASR worker: hand the provisional text to the main thread and surface it. */
     private fun onPartial(text: String) {
         onPartialText(text)
-        if (activeCleanupMode == CleanupMode.PER_SEGMENT) {
-            val triggered = EditModeDetector.startsWithTrigger(text)
-            synchronized(editStateLock) { partialEditTrigger = triggered }
-            publishEditModeState()
-        }
         synchronized(textLock) {
             liveProvisional = text
             updateProvisionalLocked()
@@ -591,29 +420,21 @@ class DictationPipeline(
         scope.launch(mainDispatcher) { emit() }
     }
 
-    /** Runs on the cleanup worker: replace the seam overlap (or whole text on edit/undo) and commit. */
+    /** Runs on the cleanup worker: replace the seam overlap and commit the cleaned unit. */
     private suspend fun onCleanupCommit(commit: CleanupCommit) {
         withContext(mainDispatcher) {
-            if (commit.replaceAll) {
-                committed.setLength(0)
-                committed.append(commit.text)
-                if (commit.note == CleanupPipeline.NOTE_EDITED) {
-                    hasAppliedEdit = true
-                }
-            } else {
-                if (commit.overlapToDelete.isNotEmpty() && committed.endsWith(commit.overlapToDelete)) {
-                    committed.setLength(committed.length - commit.overlapToDelete.length)
-                }
-                committed.append(commit.prefix)
-                committed.append(commit.text)
-                synchronized(textLock) {
-                    pendingClean.removeFirstOrNull()
-                    updateProvisionalLocked()
-                }
+            if (commit.overlapToDelete.isNotEmpty() && committed.endsWith(commit.overlapToDelete)) {
+                committed.setLength(committed.length - commit.overlapToDelete.length)
+            }
+            committed.append(commit.prefix)
+            committed.append(commit.text)
+            synchronized(textLock) {
+                pendingClean.removeFirstOrNull()
+                updateProvisionalLocked()
             }
             emit()
             onUnitCommitted(committed.toString())
-            if (!commit.replaceAll && cleanup.lastPass?.cleaned == false) onCleanupUnavailable()
+            if (cleanup.lastPass?.cleaned == false) onCleanupUnavailable()
         }
     }
 

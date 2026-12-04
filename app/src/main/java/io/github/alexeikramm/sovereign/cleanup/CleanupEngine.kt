@@ -55,17 +55,6 @@ interface CleanupEngine {
         rules: String,
     ): CleanupPass
 
-    /**
-     * Runs a one-off conversation with explicit system + user [messages] without touching any
-     * active session conversation. Used by Voice Edit Mode (Plan B); callers close the active
-     * dictation session first so two KV caches never coexist.
-     *
-     * **Abstract, deliberately: no interface default** — a compiler error beats a silently
-     * unforwarded wrapper. Returns the raw model reply in [CleanupPass.text] (unparsed by
-     * `CleanupPrompt.parse`) so the caller can interpret its own protocol (e.g. `<EMPTY>`).
-     */
-    suspend fun runStandalone(messages: CleanupPrompt.Messages): CleanupPass
-
     /** Releases the model. Called on teardown and by the settings screen's explicit release. */
     fun unload()
 

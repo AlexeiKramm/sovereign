@@ -49,7 +49,6 @@ import android.os.Handler
 import android.os.Looper
 import io.github.alexeikramm.sovereign.asr.LocalAsrEngine
 import io.github.alexeikramm.sovereign.cleanup.SeamHealer
-import io.github.alexeikramm.sovereign.cleanup.EditModeState
 import io.github.alexeikramm.sovereign.data.AppSettings
 import io.github.alexeikramm.sovereign.data.AppThemeMode
 import io.github.alexeikramm.sovereign.data.CleaningProfile
@@ -112,7 +111,6 @@ class FloatingOverlayService : Service() {
     private var errorMessage by mutableStateOf<String?>(null)
     /** True once the ASR recogniser is resident; the other half of the pill's warm indicator. */
     private var asrModelLoaded by mutableStateOf(false)
-    private var editModeState by mutableStateOf(EditModeState())
     /** True once the cleanup LLM is resident. Only relevant while `cleanupEnabled` is true. */
     private var cleanupModelLoaded by mutableStateOf(false)
     private var settingsOpen by mutableStateOf(false)
@@ -722,8 +720,6 @@ class FloatingOverlayService : Service() {
                     asrModelLoaded = asrLoaded
                     cleanupModelLoaded = cleanupLoaded
                 },
-                onEditModeChanged = { state -> editModeState = state },
-                onEditStatus = { message -> showTransientStatus(message) },
             ),
         )
     }
@@ -863,9 +859,6 @@ class FloatingOverlayService : Service() {
                     onWordAction = ::openWordAction,
                     onWordFormSubmit = ::submitWordForm,
                     onWordDismiss = ::dismissWordSelection,
-                    editModeState = editModeState,
-                    onUndoEdit = { session.undoLastEdit() },
-                    onExitEditMode = { session.exitEditMode() },
                     quickCaptureEnabled = { settings.quickDictateOnHold },
                     quickStatus = quickStatus,
                     quickStatusIsError = quickStatusIsError,
@@ -2283,10 +2276,6 @@ class FloatingOverlayService : Service() {
      * User-requested feature: Reprocesses the ENTIRE transcript from scratch with the LLM.
      */
     private fun reprocessFullText() {
-        if (session.hasAppliedEdit) {
-            showTransientStatus("Reprocess disabled after voice edit")
-            return
-        }
         val textToRewrite = session.rawText.trim()
         if (textToRewrite.isBlank() || isProcessing) return
         // The transcript is about to be rewritten wholesale, so any selected word's range is stale.

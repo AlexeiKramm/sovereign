@@ -271,26 +271,10 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // ------------------------------------------------------------------ LLM cleanup (LiteRT-LM)
-    private val _npuModeUnlocked = MutableStateFlow(settings.npuModeUnlocked)
-    val npuModeUnlocked: StateFlow<Boolean> = _npuModeUnlocked.asStateFlow()
-
-    private val _litertCatalog = MutableStateFlow(LiteRtLmModels.catalog(includeNpu = settings.npuModeUnlocked))
-    val litertCatalog: StateFlow<List<LiteRtLmModelSpec>> = _litertCatalog.asStateFlow()
+    val litertCatalog: List<LiteRtLmModelSpec> = LiteRtLmModels.ALL
 
     private val _selectedLitertModel = MutableStateFlow(settings.litertModel)
     val selectedLitertModel: StateFlow<LiteRtLmModelSpec> = _selectedLitertModel.asStateFlow()
-
-    fun toggleNpuModeUnlocked(): Boolean {
-        val next = !settings.npuModeUnlocked
-        settings.npuModeUnlocked = next
-        _npuModeUnlocked.value = next
-        _litertCatalog.value = LiteRtLmModels.catalog(includeNpu = next)
-        if (!next && _selectedLitertModel.value.npuOnly) {
-            selectLitertModel(LiteRtLmModels.DEFAULT)
-        }
-        refreshLitertInstalled()
-        return next
-    }
 
     fun selectLitertModel(spec: LiteRtLmModelSpec) {
         if (spec.id == _selectedLitertModel.value.id) return
@@ -361,8 +345,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshLitertInstalled() {
         viewModelScope.launch(Dispatchers.IO) {
-            val map = LiteRtLmModels.catalog(includeNpu = true)
-                .associate { it.id to LiteRtLmModelStore.isInstalled(app, it) }
+            val map = LiteRtLmModels.ALL.associate { it.id to LiteRtLmModelStore.isInstalled(app, it) }
             _litertInstalled.value = map
         }
     }
@@ -1225,7 +1208,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun loadCleanupModel() {
         if (_cleanupBusy.value != null) return
-        val effectiveProcName = LiteRtLmCleanupEngine.resolveBackend(settings.litertModel, settings.litertProcessor).name
+        val effectiveProcName = if (!settings.litertModel.supportsGpu) "CPU" else settings.litertProcessor.name
         val currentLabel = "${settings.litertModel.label} (LiteRT-LM $effectiveProcName)"
         viewModelScope.launch {
             _cleanupBusy.value = "loading $currentLabel…"

@@ -68,7 +68,6 @@ class SessionCaptureHost(
      * the terminal `CLEANING` stage with `LISTENING`.
      */
     private var finalizing = false
-    private var lastEditModeActive = false
 
     init {
         // The router delivers these only while `SERVER` holds the arbiter, so a pill capture can
@@ -83,15 +82,8 @@ class SessionCaptureHost(
                 // while cleanup runs, so "cleaning" is not otherwise distinguishable from
                 // "transcribing" (Chunk 2a device bug).
                 onUnitCut = { onUnitCut() },
-                onEditModeChanged = { state -> onEditModeChanged(state.active) },
             ),
         )
-    }
-
-    private fun onEditModeChanged(active: Boolean) {
-        if (finalizing || active == lastEditModeActive) return
-        lastEditModeActive = active
-        listener?.onEditModeChanged(active)
     }
 
     /**
@@ -118,7 +110,6 @@ class SessionCaptureHost(
         lastAsrDelta = 0L
         lastCleanupDelta = 0L
         finalizing = false
-        lastEditModeActive = false
         runtime.onCaptureStarted()
         phase = ServerPipeline.WARMING
         cleaning = false

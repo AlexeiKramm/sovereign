@@ -584,11 +584,7 @@ class BenchmarkEngine(private val context: Context) {
             mode = config.mode,
             asrModelLabel = config.asrModel?.label ?: "N/A",
             llmModelLabel = config.llmModel?.label ?: "N/A",
-            computeTarget = when {
-                config.llmModel == null -> "N/A"
-                config.llmModel.npuOnly -> "npu"
-                else -> config.computeTarget
-            },
+            computeTarget = if (config.llmModel != null) config.computeTarget else "N/A",
             speculativeUsed = config.speculativeDecoding && (config.llmModel?.supportsSpeculativeDecoding == true),
             sampleName = if (config.mode != BenchmarkMode.LLM_ONLY) fixture.name else "Custom Text",
             audioDurationSec = audioDurationSec,

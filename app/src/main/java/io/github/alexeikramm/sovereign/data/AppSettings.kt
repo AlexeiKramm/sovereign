@@ -169,21 +169,12 @@ class AppSettings(context: Context) {
         get() = AsrModels.byId(asrModelId)
 
     /**
-     * Hidden developer/device flag unlocked via 5 taps on the version text in Settings -> About.
-     * Exposes the sideloaded Qualcomm SM8850 NPU build of Gemma 4 E2B in the Models tab.
-     */
-    var npuModeUnlocked: Boolean
-        get() = prefs.getBoolean(KEY_NPU_MODE_UNLOCKED, false)
-        set(value) = prefs.edit { putBoolean(KEY_NPU_MODE_UNLOCKED, value) }
-
-    /**
      * Which LiteRT-LM model is selected for cleanup.
      */
     var litertModelId: String
         get() {
             val saved = prefs.getString(KEY_LITERT_MODEL, null)
-            val allowed = LiteRtLmModels.catalog(includeNpu = npuModeUnlocked)
-            return if (saved != null && allowed.any { it.id == saved }) {
+            return if (saved != null && LiteRtLmModels.ALL.any { it.id == saved }) {
                 saved
             } else {
                 LiteRtLmModels.DEFAULT.id
@@ -652,7 +643,6 @@ class AppSettings(context: Context) {
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_HISTORY_ENABLED = "history_enabled"
         private const val KEY_HISTORY_CAPACITY = "history_capacity"
-        private const val KEY_NPU_MODE_UNLOCKED = "npu_mode_unlocked"
 
         const val DEFAULT_HISTORY_ENABLED = true
         const val DEFAULT_HISTORY_CAPACITY = 50
