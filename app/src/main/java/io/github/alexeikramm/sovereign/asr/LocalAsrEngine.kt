@@ -201,7 +201,9 @@ class LocalAsrEngine(
                     minSilenceDuration = pauseSilenceSeconds,
                     minSpeechDuration = 0.25f,
                     windowSize = 512,
-                    maxSpeechDuration = 30.0f,
+                    // Streaming Nemotron has no 30 s encoder window (unlike offline Whisper), so
+                    // match the 10-minute capture ceiling instead of forcing mid-sentence cuts.
+                    maxSpeechDuration = STREAMING_VAD_MAX_SPEECH_SECONDS,
                 )
                 val vadConfig = VadModelConfig(
                     sileroVadModelConfig = sileroConfig,
@@ -497,5 +499,7 @@ class LocalAsrEngine(
         const val DEFAULT_PAUSE_SILENCE_SECONDS = 2.0f
         private const val MAX_FLUSH_DECODES = 512
         const val STREAMING_TAIL_PADDING_SECONDS = 0.8f
+        /** Matches the 10-minute recording ceiling so streaming VAD never force-cuts mid-sentence. */
+        const val STREAMING_VAD_MAX_SPEECH_SECONDS = 600.0f
     }
 }

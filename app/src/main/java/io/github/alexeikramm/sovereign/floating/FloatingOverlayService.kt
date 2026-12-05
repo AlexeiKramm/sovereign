@@ -1789,7 +1789,7 @@ class FloatingOverlayService : Service() {
         // now also true while the transcribe screen or the desktop server captures (D-126), and a
         // card press must not stop their capture (CHUNK-7).
         if (uiState == FloatingUiState.RECORDING) {
-            stopRecording()
+            stopRecording(postRollMs = MANUAL_STOP_POST_ROLL_MS)
         } else {
             startOrResumeRecording(fresh = false)
         }
@@ -1848,6 +1848,22 @@ class FloatingOverlayService : Service() {
         // A capture is really starting: drop any BUSY flash still on screen from a prior refusal.
         clearPillBusy()
 
+        // Start audio capture BEFORE UI layout/card-open animation so AudioRecord + AudioHAL wake
+        // up in parallel with the visual transition instead of clipping the speaker's first syllable.
+        val micStartBeginMs = SystemClock.elapsedRealtime()
+        session.begin(fresh = fresh, cleanupEnabled = settings.cleanupEnabled)
+        session.beginSession()
+
+        try {
+            session.startRecording()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start audio recording", e)
+            cancelSession()
+            return
+        }
+        val micStartElapsedMs = SystemClock.elapsedRealtime() - micStartBeginMs
+        Log.i(TAG, "Mic started in ${micStartElapsedMs}ms (quick=$quick, fresh=$fresh)")
+
         quickCaptureActive = quick
         // The card path is the one transition that expands the window; capture the minimized state
         // first so the growth is started only on the pill -> card edge, never on a resume from REVIEW.
@@ -1876,16 +1892,6 @@ class FloatingOverlayService : Service() {
             quickStatusIsError = false
         }
         reprocessActiveLlmMs = null
-        session.begin(fresh = fresh, cleanupEnabled = settings.cleanupEnabled)
-        session.beginSession()
-
-        try {
-            session.startRecording()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start audio recording", e)
-            cancelSession()
-            return
-        }
 
         refreshKeepScreenOn()
         if (quick) performHaptic()
@@ -2037,7 +2043,7 @@ class FloatingOverlayService : Service() {
      * — the header and the action capsule already carry that status, and the capsule is the pill's
      * only transient-note slot (see [showTransientStatus]).
      */
-    private fun stopRecording() {
+    private fun stopRecording(postRollMs: Long = 0L) {
         if (!pillRecording) return
         captureStoppedAtMs = SystemClock.elapsedRealtime()
         stopAudioMetering()
@@ -2048,7 +2054,7 @@ class FloatingOverlayService : Service() {
         clearStatusNote()
 
         inFlightJob = scope.launch {
-            finalizeUtterance()
+            finalizeUtterance(postRollMs = postRollMs)
             turnaroundLatencyMs = if (captureStoppedAtMs > 0L) SystemClock.elapsedRealtime() - captureStoppedAtMs else 0L
             isProcessing = false
             clearStatusNote()
@@ -2064,7 +2070,7 @@ class FloatingOverlayService : Service() {
      * The release that ends a quick capture. Mirrors [stopRecording]'s finalize, but skips REVIEW:
      * the text is injected and the pill shows a brief status before returning to rest.
      */
-    private fun releaseQuickCapture() {
+    private fun releaseQuickCapture(postRollMs: Long = MANUAL_STOP_POST_ROLL_MS) {
         if (!quickCaptureActive) return
         quickCaptureActive = false
         if (!pillRecording) return
@@ -2074,7 +2080,7 @@ class FloatingOverlayService : Service() {
 
         isProcessing = true
         inFlightJob = scope.launch {
-            finalizeUtterance()
+            finalizeUtterance(postRollMs = postRollMs)
             turnaroundLatencyMs = if (captureStoppedAtMs > 0L) SystemClock.elapsedRealtime() - captureStoppedAtMs else 0L
             isProcessing = false
             session.onCaptureFinished()
@@ -2085,8 +2091,15 @@ class FloatingOverlayService : Service() {
     /**
      * Stops the recorder and runs the utterance to settled text. Shared by the card and quick
      * paths so a change to the session cannot apply to only one of them.
+     *
+     * [postRollMs] keeps the mic open briefly on manual Stop / release so trailing consonants are
+     * captured instead of being clipped into digital zero-padding.
      */
-    private suspend fun finalizeUtterance() {
+    private suspend fun finalizeUtterance(postRollMs: Long = 0L) {
+        if (postRollMs > 0L && session.isRecording) {
+            Log.i(TAG, "Applying ${postRollMs}ms manual-stop post-roll before closing mic")
+            delay(postRollMs)
+        }
         // The session brackets recorder stop + drain as "processing" so no unload trigger can release
         // the engines inside that window; the keep-screen hold is released as the mic shuts.
         session.finish(onRecorderStopped = ::refreshKeepScreenOn)
@@ -2135,9 +2148,9 @@ class FloatingOverlayService : Service() {
         composeView?.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
-    /** The auto-stops fire the right ending for whichever capture is running. */
+    /** The auto-stops fire the right ending for whichever capture is running (no post-roll needed). */
     private fun stopCapture() {
-        if (quickCaptureActive) releaseQuickCapture() else stopRecording()
+        if (quickCaptureActive) releaseQuickCapture(postRollMs = 0L) else stopRecording(postRollMs = 0L)
     }
 
     /** Copies [text] to the system clipboard. Returns true if successful. */
@@ -2226,7 +2239,7 @@ class FloatingOverlayService : Service() {
                 stopSilenceMonitoring()
                 isProcessing = true
                 clearStatusNote()
-                finalizeUtterance()
+                finalizeUtterance(postRollMs = MANUAL_STOP_POST_ROLL_MS)
                 turnaroundLatencyMs = if (captureStoppedAtMs > 0L) SystemClock.elapsedRealtime() - captureStoppedAtMs else 0L
                 isProcessing = false
                 clearStatusNote()
@@ -2442,6 +2455,12 @@ class FloatingOverlayService : Service() {
 
         /** Below this release speed a fling is not worth starting; the pill just settles. */
         private const val FLING_MIN_VELOCITY_PX_PER_SECOND = 120f
+
+        /**
+         * Brief post-roll before stopping AudioRecord on manual Stop / Quick-Capture release so
+         * trailing consonants are captured instead of clipped into silence padding.
+         */
+        const val MANUAL_STOP_POST_ROLL_MS = 180L
 
         /**
          * How long the minimized pill shows a transient mark (a quick-capture result, or the BUSY
