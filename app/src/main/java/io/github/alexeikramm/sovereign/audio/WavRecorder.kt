@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import java.io.ByteArrayOutputStream
 
 /**
@@ -19,6 +21,8 @@ import java.io.ByteArrayOutputStream
 class WavRecorder(private val sampleRate: Int = SAMPLE_RATE) {
 
     private var record: AudioRecord? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var automaticGainControl: AutomaticGainControl? = null
     private var captureThread: Thread? = null
     private val pcm = ByteArrayOutputStream()
 
@@ -52,7 +56,11 @@ class WavRecorder(private val sampleRate: Int = SAMPLE_RATE) {
         private set
 
     @SuppressLint("MissingPermission") // caller must hold RECORD_AUDIO; the screen requests it
-    fun start() {
+    fun start(
+        audioSource: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        enableNoiseSuppressor: Boolean = false,
+        enableAutomaticGainControl: Boolean = false,
+    ) {
         check(!running) { "already recording" }
 
         val minBuffer = AudioRecord.getMinBufferSize(sampleRate, CHANNEL, ENCODING)
@@ -60,14 +68,25 @@ class WavRecorder(private val sampleRate: Int = SAMPLE_RATE) {
         val bufferSize = maxOf(minBuffer, sampleRate * BYTES_PER_SAMPLE) // >= 1 s of slack
 
         val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            audioSource,
             sampleRate,
             CHANNEL,
             ENCODING,
             bufferSize * 2,
         )
         check(recorder.state == AudioRecord.STATE_INITIALIZED) {
-            "AudioRecord failed to initialize (state=${recorder.state})"
+            "AudioRecord failed to initialize (state=${recorder.state}, source=$audioSource)"
+        }
+
+        if (enableNoiseSuppressor && NoiseSuppressor.isAvailable()) {
+            noiseSuppressor = runCatching {
+                NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+        if (enableAutomaticGainControl && AutomaticGainControl.isAvailable()) {
+            automaticGainControl = runCatching {
+                AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
         }
 
         pcm.reset()
@@ -104,6 +123,7 @@ class WavRecorder(private val sampleRate: Int = SAMPLE_RATE) {
         captureThread?.join(CAPTURE_JOIN_TIMEOUT_MS)
         captureThread = null
 
+        releaseEffects()
         record?.let {
             runCatching { it.stop() }
             it.release()
@@ -122,6 +142,7 @@ class WavRecorder(private val sampleRate: Int = SAMPLE_RATE) {
         running = false
         captureThread?.join(CAPTURE_JOIN_TIMEOUT_MS)
         captureThread = null
+        releaseEffects()
         record?.let {
             runCatching { it.stop() }
             it.release()
@@ -129,6 +150,13 @@ class WavRecorder(private val sampleRate: Int = SAMPLE_RATE) {
         record = null
         lastCapturedSeconds = capturedSeconds
         pcm.reset()
+    }
+
+    private fun releaseEffects() {
+        noiseSuppressor?.let { runCatching { it.release() } }
+        noiseSuppressor = null
+        automaticGainControl?.let { runCatching { it.release() } }
+        automaticGainControl = null
     }
 
     companion object {

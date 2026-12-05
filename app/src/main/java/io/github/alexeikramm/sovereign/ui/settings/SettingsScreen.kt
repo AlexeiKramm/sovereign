@@ -122,6 +122,7 @@ import io.github.alexeikramm.sovereign.ui.backup.BackupScreen
 import io.github.alexeikramm.sovereign.ui.benchmark.BenchmarkScreen
 import io.github.alexeikramm.sovereign.ui.benchmark.StreamingBenchmarkScreen
 import io.github.alexeikramm.sovereign.ui.cleanuplab.CleanupLabScreen
+import io.github.alexeikramm.sovereign.ui.diagnostics.MicLabScreen
 import io.github.alexeikramm.sovereign.ui.components.PermissionItem
 import io.github.alexeikramm.sovereign.ui.components.SettingsDivider
 import io.github.alexeikramm.sovereign.ui.components.SettingsGroupCard
@@ -150,6 +151,7 @@ enum class SettingsSubScreen {
     BENCHMARK,
     STREAMING_BENCHMARK,
     CLEANUP_LAB,
+    MIC_LAB,
     MODELS,
     TRANSCRIBE,
     BACKUP,
@@ -199,6 +201,13 @@ fun SettingsScreen(
         }
         SettingsSubScreen.CLEANUP_LAB -> {
             CleanupLabScreen(
+                modifier = modifier,
+                onNavigateUp = { currentSubScreen = SettingsSubScreen.MAIN },
+            )
+            return
+        }
+        SettingsSubScreen.MIC_LAB -> {
+            MicLabScreen(
                 modifier = modifier,
                 onNavigateUp = { currentSubScreen = SettingsSubScreen.MAIN },
             )
@@ -1084,6 +1093,28 @@ fun SettingsScreen(
                                         )
                                     },
                                     onClick = { currentSubScreen = SettingsSubScreen.CLEANUP_LAB },
+                                )
+
+                                SettingsDivider(startIndent = 0.dp)
+
+                                SettingsItemRow(
+                                    title = "Mic & audio input lab",
+                                    subtitle = "Record, play back, and compare AudioSource modes, dBFS, and raw ASR",
+                                    badge = {
+                                        SettingsIconBadge(
+                                            icon = Icons.Default.Mic,
+                                            badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    },
+                                    trailing = {
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = "Open mic lab",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    onClick = { currentSubScreen = SettingsSubScreen.MIC_LAB },
                                 )
 
                                 SettingsDivider(startIndent = 0.dp)
