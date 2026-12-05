@@ -661,7 +661,22 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
     private val _cleanupMode = MutableStateFlow(settings.cleanupMode)
     val cleanupMode: StateFlow<CleanupMode> = _cleanupMode.asStateFlow()
 
+    private val _language = MutableStateFlow(
+        io.github.alexeikramm.sovereign.asr.AsrLanguages.normalizeForStream(settings.language),
+    )
+    val language: StateFlow<String> = _language.asStateFlow()
+
     fun activeProfileRules(): String = profileStore.activeProfile(settings.litertModelId).rules
+
+    fun setLanguage(code: String) {
+        val resolved = io.github.alexeikramm.sovereign.asr.AsrLanguages.normalizeForStream(code)
+        settings.language = resolved
+        _language.value = resolved
+    }
+
+    fun refreshLanguage() {
+        _language.value = io.github.alexeikramm.sovereign.asr.AsrLanguages.normalizeForStream(settings.language)
+    }
 
     fun toggleCleanupEnabled() {
         val updated = !settings.cleanupEnabled
@@ -699,6 +714,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         refreshHistory()
         _cleanupEnabled.value = settings.cleanupEnabled
         _cleanupMode.value = settings.cleanupMode
+        refreshLanguage()
     }
 
     fun refreshHistory() {
@@ -843,6 +859,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         _unloadOnKeyboardClose.value = settings.unloadOnKeyboardClose
         _modelIdleTimeoutMinutes.value = settings.modelIdleTimeoutMinutes
         _cleanupEnabled.value = settings.cleanupEnabled
+        refreshLanguage()
     }
 
     fun refreshUsageStats() {

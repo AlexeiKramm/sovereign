@@ -237,7 +237,9 @@ class LocalAsrEngine(
         abort()
 
         val created = recognizer!!.createStream(hotwords)
-        created.setOption("language", language)
+        val resolvedLanguage = AsrLanguages.normalizeForStream(language)
+        created.setOption("language", resolvedLanguage)
+        Log.i(TAG, "Streaming ASR session started: model=${modelSpec.id} language=$resolvedLanguage")
         stream = created
         vad?.reset()
         pendingEndpoint = false

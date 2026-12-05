@@ -116,6 +116,8 @@ class FloatingOverlayService : Service() {
     private var settingsOpen by mutableStateOf(false)
     /** Mirrors `AppSettings.cleanupEnabled` so the settings view reflects the toggle immediately. */
     private var cleanupEnabled by mutableStateOf(true)
+    /** Mirrors `AppSettings.language` so the pill's quick-settings picker stays in sync. */
+    private var selectedLanguage by mutableStateOf(AppSettings.LANGUAGE_AUTO)
     private var darkTheme by mutableStateOf(false)
     private var dynamicColorScheme by mutableStateOf<ColorScheme?>(null)
     private var profiles by mutableStateOf(emptyList<CleaningProfile>())
@@ -560,6 +562,7 @@ class FloatingOverlayService : Service() {
             }
         }
         cleanupEnabled = settings.cleanupEnabled
+        selectedLanguage = io.github.alexeikramm.sovereign.asr.AsrLanguages.normalizeForStream(settings.language)
         refreshProfiles()
         setupSession()
         registerScreenOffReceiver()
@@ -830,6 +833,7 @@ class FloatingOverlayService : Service() {
                     profiles = profiles,
                     activeProfileId = activeProfileId,
                     cleanupEnabled = cleanupEnabled,
+                    selectedLanguage = selectedLanguage,
                     settingsOpen = settingsOpen,
                     wordSelection = wordSelection,
                     wordForm = wordForm,
@@ -849,12 +853,16 @@ class FloatingOverlayService : Service() {
                     onToggleSettings = {
                         dismissWordSelection()
                         settingsOpen = !settingsOpen
-                        // The active profile can change from Home or the Profiles tab while the pill
-                        // lives on; re-read on open so the list never shows a stale choice.
-                        if (settingsOpen) refreshProfiles()
+                        // The active profile and language can change from Home or the Profiles tab while
+                        // the pill lives on; re-read on open so the list never shows a stale choice.
+                        if (settingsOpen) {
+                            refreshProfiles()
+                            selectedLanguage = io.github.alexeikramm.sovereign.asr.AsrLanguages.normalizeForStream(settings.language)
+                        }
                     },
                     onSelectProfile = ::selectProfile,
                     onToggleCleanup = ::toggleCleanup,
+                    onSelectLanguage = ::selectLanguage,
                     onWordSelected = ::selectWord,
                     onWordAction = ::openWordAction,
                     onWordFormSubmit = ::submitWordForm,
@@ -1480,6 +1488,14 @@ class FloatingOverlayService : Service() {
     private fun toggleCleanup() {
         settings.cleanupEnabled = !settings.cleanupEnabled
         Log.i(TAG, "Cleanup toggled from the pill to ${settings.cleanupEnabled}")
+    }
+
+    /** Switches the ASR language from the pill's settings view, taking effect on the next utterance. */
+    private fun selectLanguage(code: String) {
+        val resolved = io.github.alexeikramm.sovereign.asr.AsrLanguages.normalizeForStream(code)
+        settings.language = resolved
+        selectedLanguage = resolved
+        Log.i(TAG, "ASR language switched from the pill to $resolved")
     }
 
     fun onKeyboardOrFocusChanged(keyboardOpen: Boolean, editableFocus: Boolean) {

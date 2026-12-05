@@ -1,6 +1,7 @@
 package io.github.alexeikramm.sovereign.floating
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +44,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
@@ -203,6 +207,7 @@ fun FloatingDictationOverlay(
     profiles: List<CleaningProfile>,
     activeProfileId: String,
     cleanupEnabled: Boolean,
+    selectedLanguage: String = io.github.alexeikramm.sovereign.data.AppSettings.LANGUAGE_AUTO,
     /** True while the card shows its settings side (profiles + quick settings) instead of the text. */
     settingsOpen: Boolean,
     /** The word the user long-pressed in the review transcript, highlighted in the card. */
@@ -217,6 +222,7 @@ fun FloatingDictationOverlay(
     onToggleSettings: () -> Unit,
     onSelectProfile: (String) -> Unit,
     onToggleCleanup: () -> Unit,
+    onSelectLanguage: (String) -> Unit = {},
     onWordSelected: (WordSelection) -> Unit,
     onWordAction: (WordAction) -> Unit,
     onWordFormSubmit: (String) -> Unit,
@@ -307,6 +313,7 @@ fun FloatingDictationOverlay(
                         profiles = profiles,
                         activeProfileId = activeProfileId,
                         cleanupEnabled = cleanupEnabled,
+                        selectedLanguage = selectedLanguage,
                         settingsOpen = settingsOpen,
                         wordSelection = wordSelection,
                         wordForm = wordForm,
@@ -317,6 +324,7 @@ fun FloatingDictationOverlay(
                         onToggleSettings = onToggleSettings,
                         onSelectProfile = onSelectProfile,
                         onToggleCleanup = onToggleCleanup,
+                        onSelectLanguage = onSelectLanguage,
                         onWordSelected = onWordSelected,
                         onWordAction = onWordAction,
                         onWordFormSubmit = onWordFormSubmit,
@@ -748,6 +756,7 @@ fun ExpandedCardView(
     profiles: List<CleaningProfile>,
     activeProfileId: String,
     cleanupEnabled: Boolean,
+    selectedLanguage: String,
     settingsOpen: Boolean,
     wordSelection: WordSelection?,
     wordForm: WordFormState?,
@@ -758,6 +767,7 @@ fun ExpandedCardView(
     onToggleSettings: () -> Unit,
     onSelectProfile: (String) -> Unit,
     onToggleCleanup: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onWordSelected: (WordSelection) -> Unit,
     onWordAction: (WordAction) -> Unit,
     onWordFormSubmit: (String) -> Unit,
@@ -811,8 +821,10 @@ fun ExpandedCardView(
                     profiles = profiles,
                     activeProfileId = activeProfileId,
                     cleanupEnabled = cleanupEnabled,
+                    selectedLanguage = selectedLanguage,
                     onSelectProfile = onSelectProfile,
                     onToggleCleanup = onToggleCleanup,
+                    onSelectLanguage = onSelectLanguage,
                     onClose = onToggleSettings,
                 )
             } else {
@@ -1451,12 +1463,18 @@ private fun SettingsPanel(
     profiles: List<CleaningProfile>,
     activeProfileId: String,
     cleanupEnabled: Boolean,
+    selectedLanguage: String,
     onSelectProfile: (String) -> Unit,
     onToggleCleanup: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
+    var languageExpanded by remember { mutableStateOf(false) }
+    val currentLanguage = remember(selectedLanguage) {
+        io.github.alexeikramm.sovereign.asr.AsrLanguages.byCode(selectedLanguage)
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(Spacing.lg)) {
         Row(
@@ -1489,6 +1507,86 @@ private fun SettingsPanel(
                 .weight(1f)
                 .verticalScroll(scrollState),
         ) {
+            SectionLabel("Language")
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radius.sm))
+                    .clickable { languageExpanded = !languageExpanded },
+                shape = RoundedCornerShape(Radius.sm),
+                color = scheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.xs + 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Language,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(Spacing.xs))
+                    Text(
+                        text = currentLanguage.displayLabel,
+                        color = scheme.onSurface,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = if (languageExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (languageExpanded) "Collapse languages" else "Choose language",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            AnimatedVisibility(visible = languageExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Spacing.xs),
+                ) {
+                    io.github.alexeikramm.sovereign.asr.AsrLanguages.ALL.forEach { lang ->
+                        val isSelected = lang.code == currentLanguage.code
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(Radius.sm))
+                                .clickable {
+                                    onSelectLanguage(lang.code)
+                                    languageExpanded = false
+                                }
+                                .padding(horizontal = Spacing.xs, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(Spacing.sm))
+                            Text(
+                                text = lang.displayLabel,
+                                color = if (isSelected) scheme.primary else scheme.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(Spacing.md))
+
             SectionLabel("Profile")
             profiles.forEach { profile ->
                 Row(

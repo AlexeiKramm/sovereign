@@ -26,11 +26,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.alexeikramm.sovereign.asr.AsrLanguages
 import io.github.alexeikramm.sovereign.cleanup.CleanupPrompt
 import io.github.alexeikramm.sovereign.data.CleaningProfile
 import io.github.alexeikramm.sovereign.data.DictionaryRow
@@ -76,7 +80,7 @@ import io.github.alexeikramm.sovereign.ui.components.SubScreenHost
 /**
  * The Profiles tab: contextual styles, cleanup rules, personal dictionary preview, and backup.
  */
-private enum class ProfilesDestination { LIST, DETAIL, DICTIONARY, BACKUP }
+private enum class ProfilesDestination { LIST, DETAIL, DICTIONARY, LANGUAGE, BACKUP }
 
 @Composable
 fun ProfilesScreen(
@@ -89,12 +93,19 @@ fun ProfilesScreen(
     LifecycleResumeEffect(Unit) {
         viewModel.refreshProfiles()
         viewModel.refreshDictionary()
+        viewModel.refreshLanguage()
         onPauseOrDispose { }
     }
 
     val openProfileId = detailProfileId
     when {
         destination == ProfilesDestination.BACKUP -> BackupScreen(
+            viewModel = viewModel,
+            modifier = modifier,
+            onNavigateUp = { destination = ProfilesDestination.LIST },
+        )
+
+        destination == ProfilesDestination.LANGUAGE -> LanguageSubScreen(
             viewModel = viewModel,
             modifier = modifier,
             onNavigateUp = { destination = ProfilesDestination.LIST },
@@ -124,6 +135,7 @@ fun ProfilesScreen(
                 destination = ProfilesDestination.DETAIL
             },
             onOpenDictionary = { destination = ProfilesDestination.DICTIONARY },
+            onOpenLanguage = { destination = ProfilesDestination.LANGUAGE },
             onOpenBackup = { destination = ProfilesDestination.BACKUP },
         )
     }
@@ -139,11 +151,14 @@ private fun ProfilesListScreen(
     modifier: Modifier = Modifier,
     onOpenProfile: (String) -> Unit,
     onOpenDictionary: () -> Unit,
+    onOpenLanguage: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val dictionaryEntries by viewModel.dictionaryEntries.collectAsStateWithLifecycle()
+    val languageCode by viewModel.language.collectAsStateWithLifecycle()
+    val activeLanguage = remember(languageCode) { AsrLanguages.byCode(languageCode) }
 
     var showNewProfileDialog by remember { mutableStateOf(false) }
 
@@ -466,6 +481,84 @@ private fun ProfilesListScreen(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+
+        // --- LANGUAGE ---
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "LANGUAGE",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = activeLanguage.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                Card(
+                    onClick = onOpenLanguage,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            SettingsIconBadge(
+                                icon = Icons.Default.Language,
+                                badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                contentDescription = null,
+                            )
+                            Column {
+                                Text(
+                                    text = "Dictation language",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (activeLanguage.code == AsrLanguages.AUTO.code) {
+                                        "Auto-detect across supported languages"
+                                    } else {
+                                        "Locked to ${activeLanguage.displayLabel} for higher accuracy"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Choose dictation language",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1057,4 +1150,156 @@ private fun NewProfileDialog(
             }
         },
     )
+}
+
+// ----------------------------------------------------------------------------
+// Language sub-screen
+// ----------------------------------------------------------------------------
+
+@Composable
+private fun LanguageSubScreen(
+    viewModel: DictationViewModel,
+    modifier: Modifier = Modifier,
+    onNavigateUp: () -> Unit,
+) {
+    val activeCode by viewModel.language.collectAsStateWithLifecycle()
+    val activeLanguage = remember(activeCode) { AsrLanguages.byCode(activeCode) }
+    var query by remember { mutableStateOf("") }
+
+    val filtered = remember(query) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            AsrLanguages.ALL
+        } else {
+            AsrLanguages.ALL.filter { lang ->
+                lang.label.contains(q, ignoreCase = true) ||
+                    lang.nativeName.contains(q, ignoreCase = true) ||
+                    lang.code.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    SubScreenHost(
+        onNavigateUp = onNavigateUp,
+        modifier = modifier,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = Spacing.screen, vertical = Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Dictation language",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Locking a language steers Nemotron 3.5 directly instead of running live language detection, improving first-word accuracy on short or technical dictations.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search languages") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = dictionaryFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                )
+            }
+
+            item {
+                SettingsGroupCard {
+                    filtered.forEachIndexed { index, lang ->
+                        val isSelected = lang.code == activeLanguage.code
+                        Surface(
+                            onClick = {
+                                viewModel.setLanguage(lang.code)
+                                onNavigateUp()
+                            },
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = lang.label,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    if (lang.nativeName.isNotEmpty()) {
+                                        Text(
+                                            text = lang.nativeName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    } else if (lang.code == AsrLanguages.AUTO.code) {
+                                        Text(
+                                            text = "Automatically detect spoken language",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (index < filtered.lastIndex) {
+                            SettingsDivider()
+                        }
+                    }
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(Spacing.xl)) }
+        }
+    }
 }
