@@ -167,8 +167,9 @@ The *Best for dictation* pack installs the 560 ms version of Nemotron; the other
 | Model | Size | Hardware Notes |
 |---|---|---|
 | Gemma 4 E2B (default) | ~2.6 GB | Fast on-device cleanup with balanced quality (GPU accelerated; runs well on 8 GB+ RAM) |
+| Gemma 4 E4B | ~3.7 GB | Higher-capacity 4B model for stronger prose rewriting and self-corrections (GPU accelerated; 12 GB+ RAM recommended) |
 
-> **Hardware & RAM:** Devices with 8 GB RAM (such as older flagships or modern mid-range phones) comfortably run both speech recognition and Gemma 4 E2B concurrently. For devices with 6 GB RAM, running speech recognition without AI cleanup (or paired with Whisper Base) is recommended. Higher-end devices run recognition and cleanup effortlessly.
+> **Hardware & RAM:** Devices with 8 GB RAM (such as older flagships or modern mid-range phones) comfortably run both speech recognition and Gemma 4 E2B concurrently. Higher-end devices (12 GB+ RAM) can opt into Gemma 4 E4B under **Models** for stronger cleanup quality. For devices with 6 GB RAM, running speech recognition without AI cleanup (or paired with Whisper Base) is recommended.
 
 > **Languages:** The underlying models and pipeline support multiple languages and automatic language detection. However, development and testing have so far focused on English, so transcription quality in other languages has not been evaluated yet.
 
@@ -190,7 +191,7 @@ All models are downloaded directly from their original publishers (Hugging Face 
 | **Android OS** | Android 11 (API 30) or newer | Supported on essentially all modern Android devices |
 | **Device Tier** | Mid-range to flagship recommended | Older flagships (e.g. OnePlus 7 Pro) and modern mid-rangers handle live dictation and AI cleanup comfortably |
 | **Phone RAM** | 6 GB minimum; 8 GB+ recommended | 6 GB devices run transcription-only models smoothly; 8 GB+ allows concurrent on-device AI cleanup |
-| **Storage** | ~300 MB to ~3.5 GB | ~300 MB for the app + the Low storage pack; ~3.5 GB for the recommended pack; ~5.6 GB if you download every offered model |
+| **Storage** | ~300 MB to ~3.5 GB | ~300 MB for the app + the Low storage pack; ~3.5 GB for the recommended pack; ~9.3 GB if you download every offered model |
 | **Permissions** | Microphone, Overlay, Accessibility | Required for voice capture, floating pill UI, and inserting text at your cursor |
 | **Network** | None for phone; Local Wi-Fi for PC | Phone dictation is 100% offline. Desktop companion requires both devices on the same local network |
 | **Desktop Companion** | Windows 10 / 11 | Other desktop operating systems may follow based on community demand |
