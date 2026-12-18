@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.1.2 — 2026-12-18
+
+- **Gemma 4 E4B cleanup model:** Added the opt-in 4B-parameter on-device cleanup
+  model (~3.7 GB, selectable under **Models**) with model-aware Smart Clean
+  prompts for stronger prose rewriting and self-corrections, powered by
+  **LiteRT-LM 0.20.0**.
+- **Transcribe File live progress:** Replaced the single audio-feed bar with two
+  parallel segment progress bars (**Speech recognition** and **Cleanup**) with
+  `seg/s` rates, a standalone Silero VAD pre-pass for the shared segment total,
+  and live approximate `tok/s` feedback in per-utterance cleanup mode.
+- **Deterministic dictionary replacement & sharper cleanup prompt:** Custom
+  dictionary entries are now applied deterministically before the LLM pass,
+  paired with a condensed Smart Clean prompt tuned for 2B/4B models.
+- **ASR capture & language conditioning:** Added language conditioning controls
+  in **Profiles** and the floating pill quick-settings popover, started mic
+  capture before the card-open animation, added a 180 ms manual-stop post-roll
+  to avoid clipping trailing consonants, and lifted the 30 s streaming VAD cut.
+- **Developer Mic & Audio Input Lab:** Added a diagnostics screen in Settings to
+  test `AudioSource` / `AudioEffect` presets, playback, dBFS levels, and raw ASR
+  output.
+- Fixed Transcribe File losing its lease on screen-off so long file
+  transcriptions continue cleanly when the screen locks.
+
 ## v0.1.1 — 2026-12-01
 
 - Added optional **Raw seam context** setting (off by default): seam healing can
