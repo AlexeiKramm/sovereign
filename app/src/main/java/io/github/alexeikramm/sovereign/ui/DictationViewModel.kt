@@ -1790,8 +1790,12 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         ticker?.cancel()
         // The shared session's engines and residency are process-wide (D-106): this screen only
         // abandons its own capture, it does not unload models the pill or a desktop may still want.
-        if (transcribeLease != null) {
-            if (session.isRecording) session.abort()
+        // Only a live mic recording is abandoned. A file job or a capture that is already finishing
+        // keeps its lease through screen-off: releasing it would drop its progress events (the
+        // router delivers only to the holder) and let the pill or server start on the same pipeline
+        // mid-run (D-126). Every such job releases the lease itself when it ends.
+        if (transcribeLease != null && session.isRecording) {
+            session.abort()
             releaseArbiter()
         }
         if (_state.value is DictationUiState.Recording) {
