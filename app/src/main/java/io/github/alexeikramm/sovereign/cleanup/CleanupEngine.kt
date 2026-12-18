@@ -56,7 +56,9 @@ interface CleanupEngine {
     ): CleanupPass
 
     /**
-     * Same as [clean], with an optional per-stream-chunk callback invoked as the model emits text.
+     * Same as [clean], with an optional per-stream-chunk callback invoked as the model emits text:
+     * the callbacks so far and a word-based token estimate ([TokenEstimate]). The two differ under
+     * speculative decoding, where one callback carries several tokens.
      * Defaults to delegating to [clean] so test fakes and non-streaming engines compile unchanged.
      *
      * Delegating wrappers (e.g. `DictationSession.CurrentCleanupEngine`) MUST override and forward
@@ -65,7 +67,7 @@ interface CleanupEngine {
     suspend fun clean(
         unit: String,
         rules: String,
-        onChunk: (chunksEmitted: Int) -> Unit,
+        onChunk: (chunksEmitted: Int, estimatedTokens: Int) -> Unit,
     ): CleanupPass = clean(unit, rules)
 
     /** Releases the model. Called on teardown and by the settings screen's explicit release. */

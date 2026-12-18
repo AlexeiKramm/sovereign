@@ -87,6 +87,8 @@ class DictationPipeline(
     private val onCleanupPass: (CleanupPassTelemetry) -> Unit = {},
     /** Live stream chunk count during a per-utterance cleanup pass (approximate token speed). */
     private val onCleanupChunk: (chunksEmitted: Int) -> Unit = {},
+    /** Live word-based token estimate during a per-utterance pass (speed readout; see `TokenEstimate`). */
+    private val onCleanupTokens: (estimatedTokens: Int) -> Unit = {},
     /**
      * Grace before the cleanup session's preface is prefilled, so a caller's start-of-utterance UI
      * motion is not competing with the GPU-heavy prefill. The production session sets this; the
@@ -232,8 +234,9 @@ class DictationPipeline(
                 val passStart = MonotonicClock.nowMs()
                 val pass = runCatching {
                     withContext(cleanupDispatcher) {
-                        cleanupEngine.clean(unit = textToClean, rules = cleanupRules()) { chunksEmitted ->
-                            onCleanupChunk(chunksEmitted)
+                        cleanupEngine.clean(unit = textToClean, rules = cleanupRules()) { chunks, tokens ->
+                            onCleanupChunk(chunks)
+                            onCleanupTokens(tokens)
                         }
                     }
                 }.getOrElse { error ->

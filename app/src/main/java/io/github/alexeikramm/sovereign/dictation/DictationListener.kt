@@ -17,6 +17,8 @@ class DictationListener(
     val onUnitCommitted: (String) -> Unit = {},
     val onCleanupPass: (CleanupPassTelemetry) -> Unit = {},
     val onCleanupChunk: (chunksEmitted: Int) -> Unit = {},
+    /** Live word-based token estimate during a per-utterance pass; differs from chunks under MTP. */
+    val onCleanupTokens: (estimatedTokens: Int) -> Unit = {},
     /** Raw mic RMS per frame, `[0, 1]`; the pill maps it to its level meter. */
     val onAudioLevel: (Float) -> Unit = {},
     val onModelResidencyChanged: (asrLoaded: Boolean, cleanupLoaded: Boolean) -> Unit = { _, _ -> },

@@ -1647,6 +1647,9 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                         },
                         onCleanupChunk = { chunks ->
                             tracker.onCleanupChunk(chunks)
+                        },
+                        onCleanupTokens = { tokens ->
+                            tracker.onCleanupTokens(tokens)
                             publishProgress()
                         },
                     ),

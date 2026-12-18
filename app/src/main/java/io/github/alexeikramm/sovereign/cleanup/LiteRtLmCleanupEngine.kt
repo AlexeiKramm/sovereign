@@ -231,12 +231,12 @@ class LiteRtLmCleanupEngine(
     override suspend fun clean(
         unit: String,
         rules: String,
-    ): CleanupPass = clean(unit, rules) {}
+    ): CleanupPass = clean(unit, rules) { _, _ -> }
 
     override suspend fun clean(
         unit: String,
         rules: String,
-        onChunk: (chunksEmitted: Int) -> Unit,
+        onChunk: (chunksEmitted: Int, estimatedTokens: Int) -> Unit,
     ): CleanupPass = lock.withLock {
         val eng = ensureLoaded().getOrElse { error ->
             return@withLock CleanupPass.failed(
@@ -287,6 +287,7 @@ class LiteRtLmCleanupEngine(
                 var firstToken = true
                 val textBuilder = StringBuilder()
                 var generatedTokens = 0L
+                val liveEstimate = TokenEstimate.Streaming()
 
                 val messageFlow = conversation.sendMessageAsync(messageToSend)
                 messageFlow.collect { msg ->
@@ -299,8 +300,11 @@ class LiteRtLmCleanupEngine(
                             firstToken = false
                         }
                         textBuilder.append(textContent)
+                        // Counts callbacks, not tokens: corrected from the native counter below.
                         generatedTokens++
-                        onChunk(generatedTokens.toInt())
+                        liveEstimate.append(textContent)
+                        val chunks = generatedTokens.toInt()
+                        onChunk(chunks, liveEstimate.tokens(chunks))
                     }
                 }
 
@@ -333,11 +337,8 @@ class LiteRtLmCleanupEngine(
                         totalDecodeTimeMs = (actualTokens * 1000.0) / benchInfo.lastDecodeTokensPerSecond
                     }
                 } else {
-                    // Fallback token estimation when native counter is inactive or 0:
-                    // In Gemma vocab, cleaned English text averages ~1.3 tokens per word.
-                    val words = cleaned.trim().split(Regex("\\s+")).count { it.isNotBlank() }
-                    val estimatedTokens = (words * 1.32).toLong().coerceAtLeast(1L)
-                    actualTokens = maxOf(generatedTokens, estimatedTokens)
+                    // Fallback token estimation when the native counter is inactive or 0.
+                    actualTokens = maxOf(generatedTokens, TokenEstimate.fromText(cleaned))
                 }
 
                 var promptTokens = 0L

@@ -185,6 +185,37 @@ class FileProgressTrackerTest {
     }
 
     @Test
+    fun `per-utterance tok per sec uses the token estimate, not the callback count, under MTP`() {
+        var now = 0L
+        val tracker = FileProgressTracker(
+            cleanupEnabled = true,
+            cleanupMode = CleanupMode.PER_UTTERANCE,
+            estimatedSegments = 1,
+            nowMs = { now },
+        )
+        tracker.onReplayStarted()
+        tracker.onUnitCut()
+        tracker.onAsrFinished()
+
+        // Speculative decoding: ~2.5 tokens per callback (the on-device ratio was 690 vs 1706).
+        now = 1_000L
+        tracker.onCleanupChunk(10)
+        tracker.onCleanupTokens(25)
+        now = 2_000L
+        tracker.onCleanupChunk(24)
+        tracker.onCleanupTokens(60)
+
+        val snap = tracker.snapshot()
+        assertEquals(35.0, snap.perUtteranceTokPerSec!!, 0.1) // not 14 from callbacks
+        assertEquals("Cleaning the whole utterance at once · ~35 tok/s", snap.formatPerUtteranceLabel())
+
+        tracker.onUnitCommitted()
+        val log = tracker.cleanupCompletionLog()
+        assertTrue(log, log.contains("liveChunks=24"))
+        assertTrue(log, log.contains("liveTokensEst=60"))
+    }
+
+    @Test
     fun `completion logs include counts, elapsed, rate, and estimate drift`() {
         var now = 1_000L
         val tracker = FileProgressTracker(

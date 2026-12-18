@@ -114,9 +114,13 @@ class FileProgressTracker(
     private var audioFraction: Float = 0f
     private var asrFinished: Boolean = false
 
-    // Per-utterance live token speed: sliding window of (timestampMs, chunksEmitted).
+    // Per-utterance live token speed: sliding windows of (timestampMs, running count). Stream
+    // callbacks undercount tokens under speculative decoding (several tokens per callback), so the
+    // word-based token estimate is preferred whenever the engine supplies one.
     private val chunkSamples = ArrayDeque<Pair<Long, Int>>()
     private var liveChunksEmitted: Int = 0
+    private val tokenSamples = ArrayDeque<Pair<Long, Int>>()
+    private var liveTokensEstimated: Int = 0
     private var correctedGeneratedTokens: Long? = null
 
     @Synchronized
@@ -158,13 +162,33 @@ class FileProgressTracker(
     @Synchronized
     fun onCleanupChunk(chunksEmitted: Int) {
         if (!cleanupEnabled || cleanupMode != CleanupMode.PER_UTTERANCE) return
-        val now = nowMs()
         liveChunksEmitted = maxOf(liveChunksEmitted, chunksEmitted)
-        chunkSamples.addLast(now to liveChunksEmitted)
+        addWindowed(chunkSamples, liveChunksEmitted)
+    }
+
+    @Synchronized
+    fun onCleanupTokens(estimatedTokens: Int) {
+        if (!cleanupEnabled || cleanupMode != CleanupMode.PER_UTTERANCE) return
+        liveTokensEstimated = maxOf(liveTokensEstimated, estimatedTokens)
+        addWindowed(tokenSamples, liveTokensEstimated)
+    }
+
+    private fun addWindowed(samples: ArrayDeque<Pair<Long, Int>>, value: Int) {
+        val now = nowMs()
+        samples.addLast(now to value)
         val cutoff = now - TOKEN_RATE_WINDOW_MS
-        while (chunkSamples.size > 2 && chunkSamples.first().first < cutoff) {
-            chunkSamples.removeFirst()
+        while (samples.size > 2 && samples.first().first < cutoff) {
+            samples.removeFirst()
         }
+    }
+
+    private fun windowRate(samples: ArrayDeque<Pair<Long, Int>>): Double? {
+        if (samples.size < 2) return null
+        val first = samples.first()
+        val last = samples.last()
+        val dtMs = last.first - first.first
+        val dCount = last.second - first.second
+        return if (dtMs > 0L && dCount > 0) dCount.toDouble() / (dtMs / 1000.0) else null
     }
 
     @Synchronized
@@ -222,18 +246,9 @@ class FileProgressTracker(
         val perUtteranceTokRate = if (
             cleanupEnabled &&
             cleanupMode == CleanupMode.PER_UTTERANCE &&
-            cleanupCommitted == 0 &&
-            chunkSamples.size >= 2
+            cleanupCommitted == 0
         ) {
-            val first = chunkSamples.first()
-            val last = chunkSamples.last()
-            val dtMs = last.first - first.first
-            val dChunks = last.second - first.second
-            if (dtMs > 0L && dChunks > 0) {
-                dChunks.toDouble() / (dtMs / 1000.0)
-            } else {
-                null
-            }
+            if (tokenSamples.isNotEmpty()) windowRate(tokenSamples) else windowRate(chunkSamples)
         } else {
             null
         }
@@ -278,12 +293,14 @@ class FileProgressTracker(
             (endMs - start).coerceAtLeast(0L)
         } ?: 0L
         if (cleanupMode == CleanupMode.PER_UTTERANCE) {
+            val estimatePart = if (liveTokensEstimated > 0) " liveTokensEst=$liveTokensEstimated" else ""
             val correctedPart = correctedGeneratedTokens?.let { " correctedTokens=$it" } ?: ""
             return String.format(
                 Locale.US,
-                "stage=cleanup mode=per_utterance committed=%d liveChunks=%d%s elapsedMs=%d",
+                "stage=cleanup mode=per_utterance committed=%d liveChunks=%d%s%s elapsedMs=%d",
                 cleanupCommitted,
                 liveChunksEmitted,
+                estimatePart,
                 correctedPart,
                 elapsedMs,
             )
