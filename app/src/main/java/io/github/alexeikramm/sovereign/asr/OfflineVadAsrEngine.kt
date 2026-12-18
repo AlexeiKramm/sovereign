@@ -9,9 +9,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
-import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
-import com.k2fsa.sherpa.onnx.VadModelConfig
 import java.io.File
 
 /**
@@ -129,19 +127,9 @@ class OfflineVadAsrEngine(
             recognizer = OfflineRecognizer(assetManager = null, config = recognizerConfig)
 
             // Initialise Silero VAD from bundled asset or filesystem
-            val sileroConfig = SileroVadModelConfig(
-                model = "silero_vad.onnx",
-                threshold = 0.5f,
-                minSilenceDuration = pauseSilenceSeconds,
-                minSpeechDuration = 0.25f,
-                windowSize = 512,
-                maxSpeechDuration = 30.0f,
-            )
-            val vadConfig = VadModelConfig(
-                sileroVadModelConfig = sileroConfig,
-                sampleRate = AsrModels.SAMPLE_RATE,
-                numThreads = 1,
-                provider = "cpu",
+            val vadConfig = SileroVadConfig.buildFor(
+                modelType = spec.type,
+                pauseSilenceSeconds = pauseSilenceSeconds,
             )
             vad = Vad(assetManager = assetManager, config = vadConfig)
 

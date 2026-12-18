@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.alexeikramm.sovereign.asr.AsrModelSpec
 import io.github.alexeikramm.sovereign.asr.AsrModels
 import io.github.alexeikramm.sovereign.asr.LocalAsrEngine
+import io.github.alexeikramm.sovereign.asr.SileroVadConfig
 import io.github.alexeikramm.sovereign.audio.WavRecorder
 import io.github.alexeikramm.sovereign.asr.ListenerTimings
 import io.github.alexeikramm.sovereign.cleanup.CleanupEngine
@@ -1576,11 +1577,29 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                     is SessionArbiter.Result.Granted -> transcribeLease = result.lease
                 }
 
+                _state.value = DictationUiState.Working(
+                    stage = "Counting segments…",
+                    engine = Engine.LOCAL,
+                    details = "Scanning audio for speech segments",
+                )
+                val prepass = withContext(Dispatchers.Default) {
+                    SileroVadConfig.countSegments(
+                        samples = samples,
+                        assetManager = app.assets,
+                        modelType = settings.asrModel.type,
+                        pauseSilenceSeconds = settings.pauseSilenceSeconds,
+                        isCancelled = { !isActive },
+                    )
+                }
+                prepass?.let { Log.i(FILE_PROGRESS_TAG, it.formatLog()) }
+                val estimatedSegments = prepass?.estimatedSegments?.takeIf { it > 0 }
+
                 val cleanupEnabled = settings.cleanupEnabled
                 val cleanupMode = settings.cleanupMode
                 val tracker = FileProgressTracker(
                     cleanupEnabled = cleanupEnabled,
                     cleanupMode = cleanupMode,
+                    estimatedSegments = estimatedSegments,
                 )
                 val publishLock = Any()
                 var lastPublishMs = 0L

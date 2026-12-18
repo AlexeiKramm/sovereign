@@ -1,9 +1,7 @@
 package io.github.alexeikramm.sovereign.asr
 
 import android.content.res.AssetManager
-import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
-import com.k2fsa.sherpa.onnx.VadModelConfig
 
 /**
  * Segments an audio sample buffer into bounded chunks (<= 28s) to satisfy:
@@ -77,19 +75,10 @@ object AudioSegmenter {
         minSilenceSeconds: Float,
         maxSpeechSeconds: Float,
     ): List<FloatArray>? = runCatching {
-        val sileroConfig = SileroVadModelConfig(
-            model = "silero_vad.onnx",
-            threshold = 0.5f,
+        val vadConfig = SileroVadConfig.build(
             minSilenceDuration = minSilenceSeconds,
-            minSpeechDuration = 0.25f,
-            windowSize = 512,
             maxSpeechDuration = maxSpeechSeconds,
-        )
-        val vadConfig = VadModelConfig(
-            sileroVadModelConfig = sileroConfig,
             sampleRate = sampleRate,
-            numThreads = 1,
-            provider = "cpu",
         )
         val vad = Vad(assetManager = assetManager, config = vadConfig)
         val extracted = mutableListOf<FloatArray>()

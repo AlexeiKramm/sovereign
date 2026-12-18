@@ -12,9 +12,7 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
-import com.k2fsa.sherpa.onnx.VadModelConfig
 import io.github.alexeikramm.sovereign.engine.MonotonicClock
 import java.io.File
 
@@ -195,21 +193,9 @@ class LocalAsrEngine(
             recognizer = created
 
             if (assetManager != null) {
-                val sileroConfig = SileroVadModelConfig(
-                    model = "silero_vad.onnx",
-                    threshold = 0.5f,
-                    minSilenceDuration = pauseSilenceSeconds,
-                    minSpeechDuration = 0.25f,
-                    windowSize = 512,
-                    // Streaming Nemotron has no 30 s encoder window (unlike offline Whisper), so
-                    // match the 10-minute capture ceiling instead of forcing mid-sentence cuts.
-                    maxSpeechDuration = STREAMING_VAD_MAX_SPEECH_SECONDS,
-                )
-                val vadConfig = VadModelConfig(
-                    sileroVadModelConfig = sileroConfig,
-                    sampleRate = AsrModels.SAMPLE_RATE,
-                    numThreads = 1,
-                    provider = "cpu",
+                val vadConfig = SileroVadConfig.buildFor(
+                    modelType = AsrModelType.STREAMING_TRANSDUCER,
+                    pauseSilenceSeconds = pauseSilenceSeconds,
                 )
                 vad = Vad(assetManager = assetManager, config = vadConfig)
             }
