@@ -43,6 +43,10 @@ class DictationRouter(private val captureOwner: () -> SessionArbiter.Owner?) {
         captureTarget()?.onUnitCut?.invoke(text)
     }
 
+    fun onAsrFinished() {
+        captureTarget()?.onAsrFinished?.invoke()
+    }
+
     fun onUnitCommitted(text: String) {
         captureTarget()?.onUnitCommitted?.invoke(text)
     }

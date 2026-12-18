@@ -13,6 +13,7 @@ class DictationListener(
     val onCleanupUnavailable: () -> Unit = {},
     val onPartialText: (String) -> Unit = {},
     val onUnitCut: (String) -> Unit = {},
+    val onAsrFinished: () -> Unit = {},
     val onUnitCommitted: (String) -> Unit = {},
     val onCleanupPass: (CleanupPassTelemetry) -> Unit = {},
     /** Raw mic RMS per frame, `[0, 1]`; the pill maps it to its level meter. */

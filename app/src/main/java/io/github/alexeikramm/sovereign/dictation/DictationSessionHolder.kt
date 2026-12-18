@@ -63,6 +63,7 @@ object DictationSessionHolder {
         onCleanupUnavailable = router::onCleanupUnavailable,
         onPartialText = router::onPartialText,
         onUnitCut = router::onUnitCut,
+        onAsrFinished = router::onAsrFinished,
         onUnitCommitted = router::onUnitCommitted,
         onCleanupPass = router::onCleanupPass,
         onAudioLevel = router::onAudioLevel,

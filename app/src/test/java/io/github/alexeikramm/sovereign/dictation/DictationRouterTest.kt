@@ -90,4 +90,27 @@ class DictationRouterTest {
 
         assertTrue(log.isEmpty())
     }
+
+    @Test
+    fun `onUnitCut and onAsrFinished route only to the arbiter holder`() {
+        router.setListener(SessionArbiter.Owner.PILL, pill())
+        router.setListener(
+            SessionArbiter.Owner.TRANSCRIBE,
+            DictationListener(
+                onUnitCut = { log += "transcribe:cut:$it" },
+                onAsrFinished = { log += "transcribe:asrFinished" },
+                onUnitCommitted = { log += "transcribe:commit:$it" },
+            ),
+        )
+        owner = SessionArbiter.Owner.TRANSCRIBE
+
+        router.onUnitCut("seg1")
+        router.onAsrFinished()
+        router.onUnitCommitted("seg1.")
+
+        assertEquals(
+            listOf("transcribe:cut:seg1", "transcribe:asrFinished", "transcribe:commit:seg1."),
+            log,
+        )
+    }
 }

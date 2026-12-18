@@ -55,6 +55,7 @@ class DictationSession(
     private val onCleanupUnavailable: () -> Unit = {},
     private val onPartialText: (String) -> Unit = {},
     private val onUnitCut: (String) -> Unit = {},
+    private val onAsrFinished: () -> Unit = {},
     private val onUnitCommitted: (String) -> Unit = {},
     private val onCleanupPass: (CleanupPassTelemetry) -> Unit = {},
     /** Raw mic RMS per frame, for the pill's level meter. [0, 1]. */
@@ -130,6 +131,7 @@ class DictationSession(
         onCleanupUnavailable = onCleanupUnavailable,
         onPartialText = onPartialText,
         onUnitCut = onUnitCut,
+        onAsrFinished = onAsrFinished,
         onUnitCommitted = onUnitCommitted,
         onCleanupPass = { pass ->
             Log.i(

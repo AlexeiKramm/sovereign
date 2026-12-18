@@ -2,6 +2,7 @@ package io.github.alexeikramm.sovereign.ui
 
 import android.app.Application
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.alexeikramm.sovereign.asr.AsrModelSpec
@@ -34,9 +35,12 @@ import io.github.alexeikramm.sovereign.data.RawTextColorRole
 import io.github.alexeikramm.sovereign.data.UsageStatsData
 import io.github.alexeikramm.sovereign.data.UsageStatsStore
 import io.github.alexeikramm.sovereign.data.WordDiffCalculator
+import io.github.alexeikramm.sovereign.dictation.DictationListener
 import io.github.alexeikramm.sovereign.dictation.DictationSession
 import io.github.alexeikramm.sovereign.dictation.DictationSessionHolder
 import io.github.alexeikramm.sovereign.dictation.SessionArbiter
+import io.github.alexeikramm.sovereign.ui.transcribe.FileProgressSnapshot
+import io.github.alexeikramm.sovereign.ui.transcribe.FileProgressTracker
 import java.io.InputStream
 import java.io.OutputStream
 import io.github.alexeikramm.sovereign.download.DownloadProgress
@@ -98,6 +102,7 @@ sealed interface DictationUiState {
         val engine: Engine,
         val progress: Float? = null,
         val details: String? = null,
+        val fileProgress: FileProgressSnapshot? = null,
     ) : DictationUiState
     data class Done(
         val outcome: DictationOutcome,
@@ -1571,8 +1576,55 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                     is SessionArbiter.Result.Granted -> transcribeLease = result.lease
                 }
 
+                val cleanupEnabled = settings.cleanupEnabled
+                val cleanupMode = settings.cleanupMode
+                val tracker = FileProgressTracker(
+                    cleanupEnabled = cleanupEnabled,
+                    cleanupMode = cleanupMode,
+                )
+                val publishLock = Any()
+                var lastPublishMs = 0L
+                fun publishProgress(force: Boolean = false) {
+                    val snap = synchronized(publishLock) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (!force && now - lastPublishMs < PROGRESS_PUBLISH_INTERVAL_MS) return
+                        lastPublishMs = now
+                        tracker.snapshot()
+                    }
+                    val stageLabel = when {
+                        !snap.asrFinished -> "Transcribing audio…"
+                        snap.cleanupEnabled -> "Cleaning up transcript…"
+                        else -> "Finalising transcript…"
+                    }
+                    _state.value = DictationUiState.Working(
+                        stage = stageLabel,
+                        engine = Engine.LOCAL,
+                        progress = snap.asrProgress,
+                        fileProgress = snap,
+                    )
+                }
+
+                DictationSessionHolder.setListener(
+                    SessionArbiter.Owner.TRANSCRIBE,
+                    DictationListener(
+                        onUnitCut = {
+                            tracker.onUnitCut()
+                            publishProgress()
+                        },
+                        onAsrFinished = {
+                            tracker.onAsrFinished()
+                            Log.i(FILE_PROGRESS_TAG, tracker.asrCompletionLog())
+                            publishProgress(force = true)
+                        },
+                        onUnitCommitted = {
+                            tracker.onUnitCommitted()
+                            publishProgress()
+                        },
+                    ),
+                )
+
                 val startedAt = SystemClock.elapsedRealtime()
-                s.begin(fresh = true, cleanupEnabled = settings.cleanupEnabled)
+                s.begin(fresh = true, cleanupEnabled = cleanupEnabled)
                 s.beginSession()
 
                 val availability = s.open(settings.language)
@@ -1587,27 +1639,18 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                 // Replay the whole file as 100 ms frames. The suspending feed waits for the ASR
                 // worker rather than dropping: the non-blocking mic path would silently truncate a
                 // file fed faster than real time.
+                tracker.onReplayStarted()
+                publishProgress(force = true)
                 var offset = 0
-                var lastReported = 0
                 while (offset < samples.size) {
                     val end = minOf(offset + FILE_FRAME_SAMPLES, samples.size)
                     s.onFramesSuspending(samples.copyOfRange(offset, end))
                     offset = end
-                    if (offset - lastReported >= FILE_PROGRESS_STEP_SAMPLES) {
-                        lastReported = offset
-                        val frac = offset.toFloat() / samples.size
-                        _state.value = DictationUiState.Working(
-                            stage = "Transcribing audio…",
-                            engine = Engine.LOCAL,
-                            progress = (0.05f + frac * 0.9f).coerceIn(0.05f, 0.95f),
-                            details = "Transcribing %.0f%% of %.1f s".format(
-                                Locale.US, frac * 100f, audioDurationSec,
-                            ),
-                        )
-                    }
+                    tracker.onAudioFraction(offset.toFloat() / samples.size)
+                    publishProgress()
                 }
 
-                finishFileTranscription(s, fileName, audioDurationSec, startedAt)
+                finishFileTranscription(s, fileName, audioDurationSec, startedAt, tracker, cleanupEnabled)
             } catch (_: CancellationException) {
                 s.abort()
                 releaseArbiter()
@@ -1617,6 +1660,7 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                 releaseArbiter()
                 _state.value = DictationUiState.Failed("transcribe_error", e.message ?: "Transcription failed")
             } finally {
+                DictationSessionHolder.clearListener(SessionArbiter.Owner.TRANSCRIBE)
                 fileTranscribeJob = null
             }
         }
@@ -1628,8 +1672,13 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         fileName: String,
         audioDurationSec: Float,
         startedAt: Long,
+        tracker: FileProgressTracker,
+        cleanupEnabled: Boolean,
     ) {
         val delivered = s.finish()
+        if (cleanupEnabled) {
+            Log.i(FILE_PROGRESS_TAG, tracker.cleanupCompletionLog())
+        }
         val rawText = s.rawText
         val asrMs = s.totalActiveAsrMs
         val llmMs = s.totalActiveLlmMs
@@ -1770,7 +1819,9 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
         /** 100 ms of 16 kHz mono audio — the same frame size the mic capture path reads. */
         private const val FILE_FRAME_SAMPLES = 1_600
 
-        /** How often the file path republishes progress during the replay (5 s of audio). */
-        private const val FILE_PROGRESS_STEP_SAMPLES = 80_000
+        /** Throttle file-progress UI publishes to ~2/s so per-unit/per-token callbacks never flood Compose. */
+        private const val PROGRESS_PUBLISH_INTERVAL_MS = 500L
+
+        private const val FILE_PROGRESS_TAG = "FileProgress"
     }
 }

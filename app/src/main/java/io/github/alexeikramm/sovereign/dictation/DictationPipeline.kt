@@ -79,6 +79,8 @@ class DictationPipeline(
     private val onPartialText: (String) -> Unit = {},
     /** A unit was cut from the recogniser (the endpoint fired). Measurement hook for the harness. */
     private val onUnitCut: (String) -> Unit = {},
+    /** ASR has finished flushing its tail and no further [onUnitCut] calls will arrive for this utterance. */
+    private val onAsrFinished: () -> Unit = {},
     /** A unit's settled text became visible. Measurement hook for the harness. */
     private val onUnitCommitted: (String) -> Unit = {},
     /** Per-pass conversation telemetry, in order. Measurement hook for the Cleanup Lab. */
@@ -217,6 +219,7 @@ class DictationPipeline(
      */
     suspend fun finish(): String {
         val totalUtterance = session.finish()
+        onAsrFinished()
         if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_SEGMENT) {
             cleanup.drain()
         } else if (cleanupEngaged && activeCleanupMode == CleanupMode.PER_UTTERANCE) {
