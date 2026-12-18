@@ -1,5 +1,6 @@
 package io.github.alexeikramm.sovereign.ui.transcribe
 
+import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
 import io.github.alexeikramm.sovereign.data.CleanupMode
 import io.github.alexeikramm.sovereign.engine.MonotonicClock
 import java.util.Locale
@@ -18,6 +19,7 @@ data class FileProgressSnapshot(
     val audioFraction: Float,
     val asrRateSegPerSec: Double?,
     val cleanupRateSegPerSec: Double?,
+    val perUtteranceTokPerSec: Double? = null,
     val cleanupEnabled: Boolean,
     val cleanupMode: CleanupMode,
 ) {
@@ -78,7 +80,14 @@ data class FileProgressSnapshot(
         }
     }
 
-    fun formatPerUtteranceLabel(): String = "Cleaning the whole utterance at once"
+    fun formatPerUtteranceLabel(): String {
+        val tokRate = perUtteranceTokPerSec
+        return if (tokRate != null && tokRate >= 0.5) {
+            String.format(Locale.US, "Cleaning the whole utterance at once · ~%.0f tok/s", tokRate)
+        } else {
+            "Cleaning the whole utterance at once"
+        }
+    }
 }
 
 /**
@@ -102,6 +111,11 @@ class FileProgressTracker(
     private var cleanupCommitted: Int = 0
     private var audioFraction: Float = 0f
     private var asrFinished: Boolean = false
+
+    // Per-utterance live token speed: sliding window of (timestampMs, chunksEmitted).
+    private val chunkSamples = ArrayDeque<Pair<Long, Int>>()
+    private var liveChunksEmitted: Int = 0
+    private var correctedGeneratedTokens: Long? = null
 
     @Synchronized
     fun onReplayStarted() {
@@ -137,6 +151,24 @@ class FileProgressTracker(
         if (cleanupEnabled && cleanupMode == CleanupMode.PER_UTTERANCE && firstCleanupUnitAtMs == null && asrCut > 0) {
             firstCleanupUnitAtMs = now
         }
+    }
+
+    @Synchronized
+    fun onCleanupChunk(chunksEmitted: Int) {
+        if (!cleanupEnabled || cleanupMode != CleanupMode.PER_UTTERANCE) return
+        val now = nowMs()
+        liveChunksEmitted = maxOf(liveChunksEmitted, chunksEmitted)
+        chunkSamples.addLast(now to liveChunksEmitted)
+        val cutoff = now - TOKEN_RATE_WINDOW_MS
+        while (chunkSamples.size > 2 && chunkSamples.first().first < cutoff) {
+            chunkSamples.removeFirst()
+        }
+    }
+
+    @Synchronized
+    fun onCleanupPass(pass: CleanupPassTelemetry) {
+        if (!cleanupEnabled || cleanupMode != CleanupMode.PER_UTTERANCE) return
+        correctedGeneratedTokens = pass.generatedTokens
     }
 
     @Synchronized
@@ -185,6 +217,25 @@ class FileProgressTracker(
             null
         }
 
+        val perUtteranceTokRate = if (
+            cleanupEnabled &&
+            cleanupMode == CleanupMode.PER_UTTERANCE &&
+            cleanupCommitted == 0 &&
+            chunkSamples.size >= 2
+        ) {
+            val first = chunkSamples.first()
+            val last = chunkSamples.last()
+            val dtMs = last.first - first.first
+            val dChunks = last.second - first.second
+            if (dtMs > 0L && dChunks > 0) {
+                dChunks.toDouble() / (dtMs / 1000.0)
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
         return FileProgressSnapshot(
             asrCut = asrCut,
             cleanupCommitted = cleanupCommitted,
@@ -193,6 +244,7 @@ class FileProgressTracker(
             audioFraction = audioFraction,
             asrRateSegPerSec = asrRate,
             cleanupRateSegPerSec = cleanupRate,
+            perUtteranceTokPerSec = perUtteranceTokRate,
             cleanupEnabled = cleanupEnabled,
             cleanupMode = cleanupMode,
         )
@@ -224,10 +276,13 @@ class FileProgressTracker(
             (endMs - start).coerceAtLeast(0L)
         } ?: 0L
         if (cleanupMode == CleanupMode.PER_UTTERANCE) {
+            val correctedPart = correctedGeneratedTokens?.let { " correctedTokens=$it" } ?: ""
             return String.format(
                 Locale.US,
-                "stage=cleanup mode=per_utterance committed=%d elapsedMs=%d",
+                "stage=cleanup mode=per_utterance committed=%d liveChunks=%d%s elapsedMs=%d",
                 cleanupCommitted,
+                liveChunksEmitted,
+                correctedPart,
                 elapsedMs,
             )
         }
@@ -243,5 +298,9 @@ class FileProgressTracker(
             elapsedMs,
             rate,
         )
+    }
+
+    companion object {
+        private const val TOKEN_RATE_WINDOW_MS = 2_000L
     }
 }

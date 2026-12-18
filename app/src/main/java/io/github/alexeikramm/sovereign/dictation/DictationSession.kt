@@ -58,6 +58,7 @@ class DictationSession(
     private val onAsrFinished: () -> Unit = {},
     private val onUnitCommitted: (String) -> Unit = {},
     private val onCleanupPass: (CleanupPassTelemetry) -> Unit = {},
+    private val onCleanupChunk: (chunksEmitted: Int) -> Unit = {},
     /** Raw mic RMS per frame, for the pill's level meter. [0, 1]. */
     private val onAudioLevel: (Float) -> Unit = {},
     /** Fires whenever either engine's loaded state changes, so the pill can re-render its warmth. */
@@ -142,6 +143,7 @@ class DictationSession(
             )
             onCleanupPass(pass)
         },
+        onCleanupChunk = onCleanupChunk,
         cleanupSessionStartGraceMs = CLEANUP_WARMUP_GRACE_MS,
     )
 
@@ -548,6 +550,12 @@ class DictationSession(
             unit: String,
             rules: String,
         ): CleanupPass = engineForUtterance().clean(unit, rules)
+
+        override suspend fun clean(
+            unit: String,
+            rules: String,
+            onChunk: (chunksEmitted: Int) -> Unit,
+        ): CleanupPass = engineForUtterance().clean(unit, rules, onChunk)
 
         override fun unload() {
             cleanupEngine?.unload()

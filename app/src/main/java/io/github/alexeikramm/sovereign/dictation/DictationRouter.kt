@@ -55,6 +55,10 @@ class DictationRouter(private val captureOwner: () -> SessionArbiter.Owner?) {
         captureTarget()?.onCleanupPass?.invoke(pass)
     }
 
+    fun onCleanupChunk(chunksEmitted: Int) {
+        captureTarget()?.onCleanupChunk?.invoke(chunksEmitted)
+    }
+
     // --- Broadcast: every registered listener --------------------------------------------------
 
     fun onCleanupUnavailable() {

@@ -1639,6 +1639,13 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                             tracker.onUnitCommitted()
                             publishProgress()
                         },
+                        onCleanupPass = { pass ->
+                            tracker.onCleanupPass(pass)
+                        },
+                        onCleanupChunk = { chunks ->
+                            tracker.onCleanupChunk(chunks)
+                            publishProgress()
+                        },
                     ),
                 )
 

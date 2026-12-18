@@ -99,6 +99,7 @@ class DictationRouterTest {
             DictationListener(
                 onUnitCut = { log += "transcribe:cut:$it" },
                 onAsrFinished = { log += "transcribe:asrFinished" },
+                onCleanupChunk = { log += "transcribe:chunk:$it" },
                 onUnitCommitted = { log += "transcribe:commit:$it" },
             ),
         )
@@ -106,10 +107,16 @@ class DictationRouterTest {
 
         router.onUnitCut("seg1")
         router.onAsrFinished()
+        router.onCleanupChunk(5)
         router.onUnitCommitted("seg1.")
 
         assertEquals(
-            listOf("transcribe:cut:seg1", "transcribe:asrFinished", "transcribe:commit:seg1."),
+            listOf(
+                "transcribe:cut:seg1",
+                "transcribe:asrFinished",
+                "transcribe:chunk:5",
+                "transcribe:commit:seg1.",
+            ),
             log,
         )
     }

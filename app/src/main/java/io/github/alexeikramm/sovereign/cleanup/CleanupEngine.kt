@@ -55,6 +55,19 @@ interface CleanupEngine {
         rules: String,
     ): CleanupPass
 
+    /**
+     * Same as [clean], with an optional per-stream-chunk callback invoked as the model emits text.
+     * Defaults to delegating to [clean] so test fakes and non-streaming engines compile unchanged.
+     *
+     * Delegating wrappers (e.g. `DictationSession.CurrentCleanupEngine`) MUST override and forward
+     * this explicitly so live chunk progress is not silently dropped.
+     */
+    suspend fun clean(
+        unit: String,
+        rules: String,
+        onChunk: (chunksEmitted: Int) -> Unit,
+    ): CleanupPass = clean(unit, rules)
+
     /** Releases the model. Called on teardown and by the settings screen's explicit release. */
     fun unload()
 

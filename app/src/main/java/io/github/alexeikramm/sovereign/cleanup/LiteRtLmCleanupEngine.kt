@@ -231,6 +231,12 @@ class LiteRtLmCleanupEngine(
     override suspend fun clean(
         unit: String,
         rules: String,
+    ): CleanupPass = clean(unit, rules) {}
+
+    override suspend fun clean(
+        unit: String,
+        rules: String,
+        onChunk: (chunksEmitted: Int) -> Unit,
     ): CleanupPass = lock.withLock {
         val eng = ensureLoaded().getOrElse { error ->
             return@withLock CleanupPass.failed(
@@ -294,6 +300,7 @@ class LiteRtLmCleanupEngine(
                         }
                         textBuilder.append(textContent)
                         generatedTokens++
+                        onChunk(generatedTokens.toInt())
                     }
                 }
 

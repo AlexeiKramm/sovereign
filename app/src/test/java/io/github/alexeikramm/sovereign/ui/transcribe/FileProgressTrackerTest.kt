@@ -1,5 +1,6 @@
 package io.github.alexeikramm.sovereign.ui.transcribe
 
+import io.github.alexeikramm.sovereign.cleanup.CleanupPassTelemetry
 import io.github.alexeikramm.sovereign.data.CleanupMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -198,5 +199,72 @@ class FileProgressTrackerTest {
         assertTrue(cleanupLog, cleanupLog.contains("segments=2"))
         assertTrue(cleanupLog, cleanupLog.contains("elapsedMs=2000"))
         assertTrue(cleanupLog, cleanupLog.contains("rate=1.00 seg/s"))
+    }
+
+    @Test
+    fun `per-utterance mode computes windowed live tok per sec and logs live vs corrected tokens`() {
+        var now = 1_000L
+        val tracker = FileProgressTracker(
+            cleanupEnabled = true,
+            cleanupMode = CleanupMode.PER_UTTERANCE,
+            estimatedSegments = 3,
+            nowMs = { now },
+        )
+        tracker.onReplayStarted()
+        tracker.onUnitCut()
+        tracker.onAsrFinished()
+
+        // First chunk alone cannot compute a rate yet
+        now = 2_000L
+        tracker.onCleanupChunk(1)
+        assertNull(tracker.snapshot().perUtteranceTokPerSec)
+        assertEquals("Cleaning the whole utterance at once", tracker.snapshot().formatPerUtteranceLabel())
+
+        // 20 chunks over 1.0 s -> 20 tok/s
+        now = 3_000L
+        tracker.onCleanupChunk(21)
+        val mid = tracker.snapshot()
+        assertEquals(20.0, mid.perUtteranceTokPerSec!!, 0.1)
+        assertEquals("Cleaning the whole utterance at once · ~20 tok/s", mid.formatPerUtteranceLabel())
+
+        // Advance past 2 s window: speed reflects recent window (30 chunks in 1.0 s -> 30 tok/s)
+        now = 5_000L
+        tracker.onCleanupChunk(51)
+        now = 6_000L
+        tracker.onCleanupChunk(81)
+        val later = tracker.snapshot()
+        assertEquals(30.0, later.perUtteranceTokPerSec!!, 0.1)
+        assertEquals("Cleaning the whole utterance at once · ~30 tok/s", later.formatPerUtteranceLabel())
+
+        // End of pass: corrected token count from CleanupPassTelemetry
+        tracker.onCleanupPass(
+            CleanupPassTelemetry(
+                index = 1,
+                unit = "raw",
+                cleanedText = "cleaned",
+                cleaned = true,
+                tokensBefore = 0,
+                tokensAfter = 120,
+                turnsInConversation = 0,
+                rebuiltAfter = false,
+                rebuildReason = null,
+                activeMs = 4_000L,
+                ttftMs = 150.0,
+                decodeTimeMs = 3_850.0,
+                promptTokens = 26L,
+                generatedTokens = 94L,
+                note = "ok",
+            ),
+        )
+        tracker.onUnitCommitted()
+        val done = tracker.snapshot()
+        assertTrue(done.perUtteranceDone)
+        assertEquals("1 / 1", done.formatCleanupSummary())
+        assertNull(done.perUtteranceTokPerSec)
+
+        val log = tracker.cleanupCompletionLog()
+        assertTrue(log, log.contains("mode=per_utterance"))
+        assertTrue(log, log.contains("liveChunks=81"))
+        assertTrue(log, log.contains("correctedTokens=94"))
     }
 }
