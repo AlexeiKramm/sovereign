@@ -81,6 +81,8 @@ data class FileProgressSnapshot(
     }
 
     fun formatPerUtteranceLabel(): String {
+        // The single pass starts only after ASR has flushed, so do not claim it is cleaning yet.
+        if (!asrFinished) return "Waiting for speech recognition"
         val tokRate = perUtteranceTokPerSec
         return if (tokRate != null && tokRate >= 0.5) {
             String.format(Locale.US, "Cleaning the whole utterance at once · ~%.0f tok/s", tokRate)

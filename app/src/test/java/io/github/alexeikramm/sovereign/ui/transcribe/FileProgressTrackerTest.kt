@@ -169,6 +169,22 @@ class FileProgressTrackerTest {
     }
 
     @Test
+    fun `per-utterance label waits for speech recognition until ASR finishes`() {
+        val tracker = FileProgressTracker(
+            cleanupEnabled = true,
+            cleanupMode = CleanupMode.PER_UTTERANCE,
+            estimatedSegments = 2,
+            nowMs = { 0L },
+        )
+        tracker.onReplayStarted()
+        tracker.onUnitCut()
+        assertEquals("Waiting for speech recognition", tracker.snapshot().formatPerUtteranceLabel())
+
+        tracker.onAsrFinished()
+        assertEquals("Cleaning the whole utterance at once", tracker.snapshot().formatPerUtteranceLabel())
+    }
+
+    @Test
     fun `completion logs include counts, elapsed, rate, and estimate drift`() {
         var now = 1_000L
         val tracker = FileProgressTracker(

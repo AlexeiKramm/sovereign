@@ -1603,24 +1603,27 @@ class DictationViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 val publishLock = Any()
                 var lastPublishMs = 0L
+                // Snapshot and publish under one lock: callbacks arrive from the ASR worker, the
+                // cleanup worker and the main thread, and an older snapshot must never overwrite a
+                // newer one.
                 fun publishProgress(force: Boolean = false) {
-                    val snap = synchronized(publishLock) {
+                    synchronized(publishLock) {
                         val now = SystemClock.elapsedRealtime()
                         if (!force && now - lastPublishMs < PROGRESS_PUBLISH_INTERVAL_MS) return
                         lastPublishMs = now
-                        tracker.snapshot()
+                        val snap = tracker.snapshot()
+                        val stageLabel = when {
+                            !snap.asrFinished -> "Transcribing audio…"
+                            snap.cleanupEnabled -> "Cleaning up transcript…"
+                            else -> "Finalising transcript…"
+                        }
+                        _state.value = DictationUiState.Working(
+                            stage = stageLabel,
+                            engine = Engine.LOCAL,
+                            progress = snap.asrProgress,
+                            fileProgress = snap,
+                        )
                     }
-                    val stageLabel = when {
-                        !snap.asrFinished -> "Transcribing audio…"
-                        snap.cleanupEnabled -> "Cleaning up transcript…"
-                        else -> "Finalising transcript…"
-                    }
-                    _state.value = DictationUiState.Working(
-                        stage = stageLabel,
-                        engine = Engine.LOCAL,
-                        progress = snap.asrProgress,
-                        fileProgress = snap,
-                    )
                 }
 
                 DictationSessionHolder.setListener(
